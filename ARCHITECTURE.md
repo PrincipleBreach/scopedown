@@ -64,7 +64,7 @@ The extension answers with `{ "type": "response", "id": "7f3c…", "ok": true, "
 | --- | --- | --- |
 | `status` | reads | Browsers, signed-in accounts and their email aliases, permissions, Bugcrowd weekly quota, drafts waiting |
 | `get_email_alias` | reads | The email alias each platform forwards to the hunter, for test accounts, with `+tag` addresses |
-| `list_programs` | reads | Programs the hunter can submit to; private only, query and paging |
+| `list_programs` | reads | Programs the hunter can submit to, public and private (on Bugcrowd every accepted invitation, then public bug bounties and VDPs), each with `offers_bounties` and `submissions`; private only, query and paging |
 | `get_program` | reads | The ScopeDown Markdown and a structured summary |
 | `check_scope` | reads | Per-target verdict: in scope, out of scope or not listed, with the matching asset |
 | `list_scope_changes` | reads | Scope changes on every program, dated, with filters; checks the platforms first |

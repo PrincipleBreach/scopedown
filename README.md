@@ -57,7 +57,7 @@ YAML front matter; key rules quoted from the policy (required headers, test acco
 | --- | --- | --- |
 | `status` | Accounts, permissions, platforms and their capabilities | Same |
 | `get_email_alias` | Your `username@wearehackerone.com` alias, and `username+tag@` addresses for several test accounts | Your `username@bugcrowdninja.com` alias; Bugcrowd does not document `+tag` addresses |
-| `list_programs` | Programs you can submit to, private invitations, search, paging | Accepted private invitations, search, paging |
+| `list_programs` | Programs you can submit to, private invitations, search, paging; each says whether it pays and takes submissions | Accepted private invitations of every kind, public bug bounties and VDPs, search, paging; the same fields |
 | `get_program` | Scope and policy as Markdown or JSON, public or private | Same, from the engagement brief |
 | `check_scope` | Verdict per host, URL, IP or CIDR | Same, including `{subdomain}` targets |
 | `list_scope_changes` | Assets added, removed or changed on every program you can submit to, and new invitations, dated by HackerOne | Same, dated by the brief version that made the change |

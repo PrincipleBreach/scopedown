@@ -61,45 +61,104 @@ export async function form(code) {
   });
 }
 
+// What a listed engagement's rewardSummary says, as Bugcrowd serves it: "$100 - $75,000";
+// "Points - $3,000" (points for the lowest findings, money above them); "Points" for points only.
+// Only an amount of money counts as a bounty. rewardSummary is null on a VDP, and also on a bug
+// bounty that lists no amounts (barracuda pays for success and shows no range), so a null summary
+// pays when the engagement type is a bug bounty.
+export function paysMoney(e) {
+  const r = e.rewardSummary;
+  if (!r) return e.productEngagementType?.label === 'Bug Bounty' || e.productEngagementType?.iconVariant === 'bug-bounty';
+  const parts = [r?.minReward, r?.maxReward, ...String(r?.summary || '').split(/\s+-\s+/)];
+  return parts.some((s) => typeof s === 'string' && /\d/.test(s) && !/point/i.test(s));
+}
+
+// "open" when the engagement takes submissions, as on HackerOne. Otherwise why not: it ended,
+// this account is banned from it, or it is a demo. accessStatus is "open" on every public
+// engagement, so it is not read here.
+export function submissionState(e, now = Date.now()) {
+  if (e.endsAt && Date.parse(e.endsAt) <= now) return 'ended';
+  if (e.isBanned) return 'banned';
+  if (e.isDemo) return 'demo';
+  return 'open';
+}
+
+const MAX_INVITE_PAGES = 40;
+
 export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
   const want = String(query || '').trim();
-  // Accepted private invitations first; public engagements only when searching. Bugcrowd searches on
-  // its side, so a search covers every engagement, not one page of them.
-  const lists = privateOnly || !want ? ['invite_only'] : ['invite_only', 'open'];
+  // Two lists: the accepted invitations (list 0), then the public engagements (list 1). Category ""
+  // is every category, so VDPs, pen tests and the rest come with the bug bounties. Bugcrowd searches
+  // on its side, so a search covers every engagement, not one page of them. Sorted by name, so the
+  // order does not shift while paging.
+  const lists = privateOnly ? 1 : 2;
   const at = /^(\d+):(\d+)$/.exec(cursor || '0:0');
-  if (!at || Number(at[1]) >= lists.length) throw new RunnerError('bad_request', 'Unknown cursor. Pass next_cursor from the previous page.');
+  if (!at || Number(at[1]) >= lists) throw new RunnerError('bad_request', 'Unknown cursor. Pass next_cursor from the previous page.');
   const [list, offset] = [Number(at[1]), Number(at[2])];
-  const page = (access, n) => getJson(`/engagements.json?${new URLSearchParams({ category: 'bug_bounty', page: String(n), access, ...(want ? { search: want } : {}) })}`);
+  const page = (access, n) => getJson(`/engagements.json?${new URLSearchParams({ category: '', page: String(n), access, sort_by: 'name', sort_direction: 'asc', ...(want ? { search: want } : {}) })}`);
+  const now = Date.now();
+  const handleOf = (e) => String(e.briefUrl || '').split('/').filter(Boolean).pop() || null;
   const row = (e) => ({
     platform: 'bugcrowd',
-    handle: e.briefUrl?.split('/').pop(),
+    handle: handleOf(e),
     name: e.name,
     visibility: e.isPrivate ? 'private' : 'public',
+    offers_bounties: paysMoney(e),
+    submissions: submissionState(e, now),
     rewards: e.rewardSummary?.summary || null,
     url: `${BC}${e.briefUrl}`,
   });
 
-  // The cursor is "<list>:<offset>"; Bugcrowd pages by 24, so the offset picks the page and the row in it.
-  const out = [];
-  let total = 0;
-  let next = null;
-  for (let i = 0; i < lists.length; i++) {
-    let pos = i === list ? offset : 0;
-    let body = await page(lists[i], 1 + Math.floor(pos / 24));
-    const size = body.paginationMeta?.limit || 24;
-    const count = body.paginationMeta?.totalCount ?? (body.engagements || []).length;
-    total += count;
-    if (i < list || next !== null || out.length === limit) continue;
-    while (out.length < limit && pos < count) {
-      const rows = (body.engagements || []).slice(pos % size, pos % size + (limit - out.length));
-      if (!rows.length) break;
-      out.push(...rows.map(row));
-      pos += rows.length;
-      if (out.length < limit && pos < count) body = await page(lists[i], 1 + Math.floor(pos / size));
+  // Invitations are few, so they are read whole on every call: the public list then skips any
+  // engagement already listed as an invitation, on any page.
+  const seen = new Set();
+  const mine = [];
+  for (let n = 1, read = 0; ; n++) {
+    if (n > MAX_INVITE_PAGES) throw new RunnerError('platform', 'Bugcrowd listed more invitations than ScopeDown reads.');
+    const body = await page('invite_only', n);
+    const rows = body.engagements || [];
+    read += rows.length;
+    for (const e of rows) {
+      const handle = handleOf(e);
+      if (!handle || seen.has(handle) || (privateOnly && !e.isPrivate)) continue;
+      seen.add(handle);
+      mine.push(row(e));
     }
-    if (out.length === limit) next = pos < count ? `${i}:${pos}` : (i + 1 < lists.length ? `${i + 1}:0` : null);
+    if (!rows.length || read >= (body.paginationMeta?.totalCount ?? 0)) break;
   }
-  return { programs: out, total, next_cursor: next };
+
+  // The cursor is "<list>:<offset>". In list 1 the offset counts Bugcrowd's rows, skipped ones too,
+  // so a page can hold fewer than limit and the next one still starts in the right place.
+  const out = list === 0 ? mine.slice(offset, offset + limit) : [];
+  if (privateOnly) {
+    return { programs: out, total: mine.length, next_cursor: offset + limit < mine.length ? `0:${offset + limit}` : null };
+  }
+  // Bugcrowd pages by 24. If it ever sends another page size, the page holding pos is read again.
+  let pos = list === 1 ? offset : 0;
+  let body = await page('open', 1 + Math.floor(pos / 24));
+  const size = body.paginationMeta?.limit || 24;
+  if (Math.floor(pos / size) !== Math.floor(pos / 24)) body = await page('open', 1 + Math.floor(pos / size));
+  const count = body.paginationMeta?.totalCount ?? (body.engagements || []).length;
+  // A public engagement among the invitations is also in the public list, counted once.
+  const total = mine.length + count - mine.filter((p) => p.visibility === 'public').length;
+  if (list === 0 && out.length === limit) {
+    return { programs: out, total, next_cursor: offset + limit < mine.length ? `0:${offset + limit}` : (count ? '1:0' : null) };
+  }
+  while (out.length < limit && pos < count) {
+    const rows = (body.engagements || []).slice(pos % size);
+    if (!rows.length) break;
+    for (const e of rows) {
+      pos++;
+      const handle = handleOf(e);
+      if (handle && !seen.has(handle)) {
+        seen.add(handle);
+        out.push(row(e));
+      }
+      if (out.length === limit) break;
+    }
+    if (out.length < limit && pos < count) body = await page('open', 1 + Math.floor(pos / size));
+  }
+  return { programs: out, total, next_cursor: out.length === limit && pos < count ? `1:${pos}` : null };
 }
 
 // VRT entries as flat, searchable rows. Bugcrowd names an entry by its full dotted path

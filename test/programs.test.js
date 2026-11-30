@@ -171,3 +171,16 @@ test('rows say whether the engagement pays money and whether it takes submission
   assert.equal(by['public-bb-00'].url, 'https://bugcrowd.com/engagements/public-bb-00');
   assert.equal(by['public-bb-00'].platform, 'bugcrowd');
 });
+
+test('the list_programs tool text names every visibility a HackerOne row can carry', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const h1 = await readFile(new URL('../src/platforms/hackerone/agent.js', import.meta.url), 'utf8');
+  const server = await readFile(new URL('../mcp/src/server.js', import.meta.url), 'utf8');
+  const mapping = /visibility: \{([^}]*)\}\[t\.state\] \|\| t\.state/.exec(h1);
+  assert.ok(mapping, 'HackerOne maps team state to visibility, passing any other state through');
+  const values = [...mapping[1].matchAll(/:\s*'([^']+)'/g)].map((m) => m[1]);
+  assert.ok(values.includes('sandbox'));
+  const description = /readTool\('list_programs', \{[\s\S]*?description: '((?:[^'\\]|\\.)*)'/.exec(server)[1];
+  for (const v of values) assert.ok(description.includes(`"${v}"`), `the description names visibility "${v}"`);
+  assert.match(description, /state/i, 'the description says other HackerOne states pass through as they are');
+});

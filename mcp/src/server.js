@@ -101,7 +101,7 @@ export function createServer(bridge = new Bridge()) {
 
   readTool('list_programs', {
     title: 'List programs',
-    description: 'Lists programs the user can submit reports to. private_only shows private invitations; query searches by name or handle. Each platform returns its own next_cursor; to page, pass platform with that cursor until it is null. A page can hold fewer than limit programs and still have a next_cursor.',
+    description: 'Lists programs the user can submit reports to: on HackerOne every program the account can report to, on Bugcrowd its accepted invitations of every kind and the public bug bounties and VDPs. Rows read the same on both platforms: visibility is "public" or "private" (HackerOne also returns "sandbox" for a sandbox program, and any other program state as it comes), offers_bounties says whether it pays money (false for a VDP or points only; a Bugcrowd bug bounty that lists no reward range counts as paying), and submissions is "open" when it takes reports (otherwise the reason: HackerOne "paused" or "disabled", Bugcrowd "ended", "banned" or "demo"). Bugcrowd rows add rewards, its own reward range. private_only shows private invitations; query searches by name or handle. Each platform returns its own next_cursor; to page, pass platform with that cursor until it is null. A page can hold fewer than limit programs and still have a next_cursor.',
     inputSchema: {
       platform: platform.optional().describe('Limit to one platform. Default: both.'),
       private_only: z.boolean().optional().describe('Only private programs the user was invited to.'),

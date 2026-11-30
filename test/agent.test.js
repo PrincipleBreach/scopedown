@@ -554,8 +554,11 @@ test('Bugcrowd: program search runs on the server and pages without gaps', async
   const { seen, last } = await pageThrough('list_programs', { query: 'alpha', limit: 5 }, 'programs');
   assert.deepEqual(seen.map((p) => p.handle), ['alpha-private', ...bcEngagements.open.filter((e) => e.name.startsWith('Alpha')).map((e) => e.briefUrl.split('/').pop())]);
   assert.equal(last.total, 36);
-  const invites = await pageThrough('list_programs', { limit: 1 }, 'programs');
+  const invites = await pageThrough('list_programs', { private_only: true, limit: 1 }, 'programs');
   assert.deepEqual(invites.seen.map((p) => p.handle), ['alpha-private', 'beta-private']);
+  const every = await pageThrough('list_programs', { limit: 50 }, 'programs');
+  assert.equal(every.seen.length, 72, 'without a query the public engagements are listed too');
+  assert.equal(every.last.total, 72);
   bcEngagements.invite_only = []; bcEngagements.open = [];
 });
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Bugcrowd
+- `list_programs` lists every engagement you can submit to, as HackerOne does: accepted private invitations of every kind (VDPs and pen tests too, not only bug bounties), then public bug bounties and VDPs. Before, public engagements showed only in a search and private VDPs never showed.
+- Each row has `offers_bounties` (true when it pays money: false for a VDP or a points-only engagement, true for a bug bounty that lists no reward range) and `submissions` (`open`, or `ended`, `banned` or `demo`), so rows read the same on both platforms. `rewards` stays.
+- An engagement in both lists is listed once, `total` counts it once, and `next_cursor` carries on from the invitations into the public list. `private_only` lists private invitations only.
+
+## scopedown-mcp Unreleased
+
+- `list_programs` describes what each platform lists and the `visibility`, `offers_bounties` and `submissions` fields every row carries, including HackerOne's `sandbox` visibility.
+
 ## 1.2.0
 
 Email alias

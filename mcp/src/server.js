@@ -16,7 +16,7 @@ Work like a careful researcher:
 1. Read the program with get_program before testing. Follow its key rules exactly (required headers, test account emails, rate limits, banned techniques).
 2. Call check_scope for every host or URL before you send it traffic. Only "in_scope" targets may be tested. "not_listed" means do not test.
 3. Sign up for test accounts with the user's platform email alias from get_email_alias (tags give one address per account), unless the program names another address. Mail to it reaches the user, not you: ask the user for any link or code it brings.
-4. Before drafting, check for duplicates with search_disclosed_reports (where the platform has it) and list_my_reports.
+4. Before drafting, check for duplicates with search_disclosed_reports (where the platform has it), list_my_reports, and list_drafts with platform and handle.
 5. Call get_report_requirements for the program. It lists the required fields, the program's custom fields with their allowed values, the in-scope assets, and whether the report is filed directly or finished in the platform's form. Pick the weakness with get_weaknesses: a HackerOne weakness, or the most specific Bugcrowd VRT entry, whose priority sets the baseline.
 6. draft_report never submits on its own. The user reviews each draft in the browser, unless they turned on auto-submit for that program. Attach evidence with attachments or attach_file. Use get_draft with wait_seconds to learn the outcome, and update_draft to address a rejection note.
 
@@ -233,7 +233,7 @@ export function createServer(bridge = new Bridge()) {
 
   tool('draft_report', {
     title: 'Draft a report for review',
-    description: 'Creates a report draft for the user to review in the browser, with optional evidence files. Call get_report_requirements first. Nothing is sent to the platform until the user approves it, unless they turned on auto-submit for this program, in which case it is filed at once (attach files with this call in that case). The asset must be in scope and every required field set. Returns a draft id; call get_draft with wait_seconds to learn the outcome.',
+    description: 'Creates a report draft for the user to review in the browser, with optional evidence files. Call get_report_requirements first. Nothing is sent to the platform until the user approves it, unless they turned on auto-submit for this program, in which case it is filed at once (attach files with this call in that case). The asset must be in scope and every required field set. There is no limit on drafts. Returns a draft id, and similar_drafts when the same program already has drafts that may report the same bug; call get_draft with wait_seconds to learn the outcome.',
     inputSchema: { platform, handle, ...reportFields, attachments: files, browser },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, async ({ browser: b, attachments = [], ...params }) => {
@@ -298,15 +298,32 @@ export function createServer(bridge = new Bridge()) {
 
   readTool('list_drafts', {
     title: 'List drafts',
-    description: 'Lists report drafts created by agents, newest first, optionally by status.',
-    inputSchema: { status: z.enum(['pending_review', 'submitting', 'submitted', 'rejected', 'handed_off', 'failed']).optional(), limit: z.number().int().min(1).max(100).optional(), cursor, browser },
-  });
+    description: 'Lists report drafts created by agents, newest first, one short row each (get_draft has the full draft). Filter by program with platform and handle, which is how to check a program for drafts of the same bug.',
+    inputSchema: {
+      status: z.enum(['pending_review', 'submitting', 'submitted', 'rejected', 'handed_off', 'failed']).optional(),
+      platform: platform.optional().describe('Only drafts for this platform.'),
+      handle: handle.optional().describe('Only drafts for this program. Needs platform.'),
+      limit: z.number().int().min(1).max(100).optional().describe('Default 25.'),
+      cursor,
+      browser,
+    },
+  }, { format: rows('drafts') });
 
   return server;
 }
 
 function json(value) {
   return JSON.stringify(value, null, 2);
+}
+
+// Valid JSON with one compact row per line: a long list costs about a fifth less than indented.
+function rows(key) {
+  return (r) => {
+    const { [key]: list = [], ...rest } = r;
+    const head = JSON.stringify(rest).slice(0, -1);
+    const body = list.length ? `[\n${list.map((x) => JSON.stringify(x)).join(',\n')}\n]` : '[]';
+    return `${head}${head.length > 1 ? ',' : ''}"${key}":${body}}`;
+  };
 }
 
 export async function runServer() {

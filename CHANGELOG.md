@@ -7,6 +7,14 @@ Bugcrowd
 - Each row has `offers_bounties` (true when it pays money: false for a VDP or a points-only engagement, true for a bug bounty that lists no reward range) and `submissions` (`open`, or `ended`, `banned` or `demo`), so rows read the same on both platforms. `rewards` stays.
 - An engagement in both lists is listed once, `total` counts it once, and `next_cursor` carries on from the invitations into the public list. `private_only` lists private invitations only.
 
+Drafts
+- No limit on drafts. Agents are no longer refused at 20 drafts waiting, and finished drafts are no longer dropped past 200. They stay until you delete them.
+- Drafts move from one `storage.local` entry, held to 10 MB (about 700 drafts), to IndexedDB with one record per draft. Drafts from earlier versions move over on first use.
+- `list_drafts` filters by `platform` and `handle` and returns one short row per draft: about 380 characters instead of 1,500. `get_draft` has the full draft.
+- `draft_report` returns `similar_drafts` when the same program already has drafts on the same asset and weakness or with a similar title.
+- The console's Waiting view puts the worst severity first, and the oldest first within a severity.
+- `get_draft` on a draft you deleted answers `not_found`.
+
 ## scopedown-mcp Unreleased
 
 Found in a Fission run where agents used ScopeDown on Bugcrowd and HackerOne programs.
@@ -14,6 +22,7 @@ Found in a Fission run where agents used ScopeDown on Bugcrowd and HackerOne pro
 - `list_scope_changes` answers within about 20 seconds with `checking: true` while a first check runs, instead of waiting up to 150 seconds past the 30-second limit some clients set. Call again with `refresh: false` for the rest.
 - `search_disclosed_reports` and `get_my_report` say up front that they cover HackerOne only, and point to `list_my_reports` for Bugcrowd. `get_draft` tells clients with a 30-second limit to keep `wait_seconds` under 25.
 - `draft_report` says to give a WebSocket's https:// handshake URL in `url`; the extension's error says the same.
+- `list_drafts` takes `platform` and `handle` and prints one compact row per line. The instructions tell agents to check a program's drafts before drafting. `draft_report` describes `similar_drafts`. Needs the matching ScopeDown release.
 - `list_programs` describes what each platform lists and the `visibility`, `offers_bounties` and `submissions` fields every row carries, including HackerOne's `sandbox` visibility.
 
 ## 1.2.0

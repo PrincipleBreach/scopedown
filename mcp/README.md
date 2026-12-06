@@ -40,7 +40,7 @@ Your session never leaves the browser. The agent talks to this server, the serve
 | `draft_report` | A draft for you to review, with optional evidence files; validated against the program's scope |
 | `attach_file`, `remove_attachment` | Evidence on a draft: images, video, logs, HAR, PDF, ZIP; 20 MB each, 10 per draft |
 | `update_draft` | Revise a draft, for example after you reject it with a note |
-| `get_draft`, `list_drafts` | Draft status; `get_draft` can wait up to 10 minutes for your decision |
+| `get_draft`, `list_drafts` | Draft status; `get_draft` can wait up to 10 minutes for your decision. `list_drafts` filters by program, one short row per draft |
 
 Lists return `next_cursor` when there is more; pass it back as `cursor` with the platform. Reference an attached file inside a report with `{{attachment:file-name}}`.
 

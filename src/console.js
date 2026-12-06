@@ -33,6 +33,9 @@ const CONNECTION = {
 };
 const EDITABLE = ['pending_review', 'rejected', 'failed'];
 const PAGE = 20;
+const RANK = { critical: 0, high: 1, medium: 2, low: 3, none: 4 };
+// Waiting drafts are reviewed worst first, and the oldest first within a severity.
+const reviewOrder = (a, b) => (RANK[a.severity] ?? 5) - (RANK[b.severity] ?? 5) || a.created_at.localeCompare(b.created_at);
 
 let drafts = [];
 let agent = null;
@@ -166,6 +169,7 @@ async function render() {
 function draftsView(params) {
   const filter = FILTERS[params.get('filter')] ? params.get('filter') : 'all';
   const list = drafts.filter(FILTERS[filter].test);
+  if (filter === 'waiting') list.sort(reviewOrder);
   const page = Math.max(1, Number(params.get('page')) || 1);
   const shown = list.slice((page - 1) * PAGE, page * PAGE);
   const ready = agent.settings.agentEnabled && agent.connection.state === 'connected';
@@ -204,8 +208,8 @@ function draftsView(params) {
   const pager = pages > 1 ? h('div', { class: 'pager' },
     h('span', { text: `${(page - 1) * PAGE + 1} to ${Math.min(page * PAGE, list.length)} of ${list.length}` }),
     h('nav', { 'aria-label': 'Pages' },
-      h('a', { class: 'link', href: link(page - 1), 'aria-disabled': String(page <= 1), hidden: page <= 1 }, arrow('back'), h('span', { text: 'Newer' })),
-      h('a', { class: 'link', href: link(page + 1), hidden: page >= pages }, h('span', { text: 'Older' }), arrow('next')))) : null;
+      h('a', { class: 'link', href: link(page - 1), 'aria-disabled': String(page <= 1), hidden: page <= 1 }, arrow('back'), h('span', { text: filter === 'waiting' ? 'Previous' : 'Newer' })),
+      h('a', { class: 'link', href: link(page + 1), hidden: page >= pages }, h('span', { text: filter === 'waiting' ? 'Next' : 'Older' }), arrow('next')))) : null;
   return h('div', {}, head, filters, rows, pager);
 }
 
@@ -884,7 +888,7 @@ async function settingsView() {
 $('#version').textContent = `ScopeDown ${ext.runtime.getManifest().version}`;
 let pending = null;
 ext.storage.onChanged.addListener((changes) => {
-  if (!changes.drafts && !changes.settings && !changes.connection && !changes.activity) return;
+  if (!changes.drafts_changed && !changes.settings && !changes.connection && !changes.activity) return;
   if (editing) return;
   clearTimeout(pending);
   pending = setTimeout(render, 120);

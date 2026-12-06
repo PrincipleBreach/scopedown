@@ -66,7 +66,7 @@ YAML front matter; key rules quoted from the policy (required headers, test acco
 | `search_disclosed_reports` | Hacktivity | Not available on Bugcrowd |
 | `list_my_reports`, `get_my_report` | Your reports and their threads | Your submissions |
 | `draft_report`, `update_draft`, `attach_file`, `remove_attachment` | Drafts with evidence, validated against the program | Same |
-| `get_draft`, `list_drafts` | Outcome, waiting up to 10 minutes for your decision | Same |
+| `get_draft`, `list_drafts` | Outcome, waiting up to 10 minutes for your decision; drafts for one program, one short row each | Same |
 
 ### Fresh scope
 

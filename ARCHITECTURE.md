@@ -74,7 +74,7 @@ The extension answers with `{ "type": "response", "id": "7f3c…", "ok": true, "
 | `list_my_reports`, `get_my_report` | reads | The hunter's own reports and their threads |
 | `draft_report`, `update_draft` | local write | Validated against the program: the asset must be in scope, the weakness must exist |
 | `attach_file`, `remove_attachment` | local write | Evidence files, sent in verified chunks, stored in IndexedDB |
-| `get_draft`, `list_drafts` | reads | `get_draft` can wait up to 10 minutes for a decision |
+| `get_draft`, `list_drafts` | reads | `get_draft` can wait up to 10 minutes for a decision; `list_drafts` filters by program and returns short rows |
 
 Every list returns `next_cursor` when there is more.
 
@@ -93,7 +93,11 @@ A sweep, per platform:
    - Bugcrowd: the version documents tagged `targets` since the stored one, plus the latest. Without a stored snapshot, the version before the oldest one read is the baseline.
 4. Compare with the stored snapshot by asset id (HackerOne's structured scope id, Bugcrowd's target id, both stable). Each change is dated by the platform where it can be (`created_at`, `updated_at`, or the brief version's `publishedAt`) and otherwise by the sweep. A partial read records no removals.
 
-Snapshots, events and per-platform state live in the IndexedDB database `scopedown-watch`. Events are kept 180 days, 20,000 at most. A sweep from the last 10 minutes is reused. `list_scope_changes` starts a sweep and waits up to 45 seconds per request; the MCP server polls until it ends or 150 seconds pass. With the Settings switch on, an alarm runs a sweep every 30 minutes and notifies about new in-scope assets and programs.
+Snapshots, events and per-platform state live in the IndexedDB database `scopedown-watch`. Events are kept 180 days, 20,000 at most. A sweep from the last 10 minutes is reused. `list_scope_changes` starts a sweep, waits up to 20 seconds for it and answers with what is stored, so the call stays under the 30-second limit some MCP clients set. While the sweep runs, the reply has `checking: true` and the agent calls again with `refresh: false`. With the Settings switch on, an alarm runs a sweep every 30 minutes and notifies about new in-scope assets and programs.
+
+## Drafts
+
+Drafts live in the IndexedDB database `scopedown`, one record each, next to the evidence files. There is no limit on how many agents create or how many are kept; they stay until the user deletes them. Each change writes a small `drafts_changed` entry to `storage.local`, which the console and `get_draft` waits listen to. Drafts stored by 1.2 and earlier in `storage.local` move to IndexedDB on first use. `draft_report` returns `similar_drafts`: up to 5 drafts for the same program with the same asset and weakness, or a title sharing at least half its words. The console's Waiting view lists drafts worst severity first, then oldest first.
 
 ## Evidence files
 

@@ -2,6 +2,7 @@
 // and is not limited like storage.local); drafts keep only the metadata.
 
 import { RunnerError } from './runner.js';
+import { tx } from './db.js';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_FILES = 10;
@@ -14,32 +15,9 @@ const TYPES = {
   html: 'text/html', htm: 'text/html', pdf: 'application/pdf', csv: 'text/csv', zip: 'application/zip',
 };
 
-let dbPromise = null;
-function db() {
-  dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open('scopedown', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('files', { keyPath: 'id' });
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  return dbPromise;
-}
-
-async function tx(mode, fn) {
-  const d = await db();
-  return new Promise((resolve, reject) => {
-    const t = d.transaction('files', mode);
-    const request = fn(t.objectStore('files'));
-    // A get for a missing id has result undefined; that is the answer, not the request itself.
-    t.oncomplete = () => resolve(request.result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error || new Error('The browser aborted the evidence storage write, for example because the disk is full.'));
-  });
-}
-
-export const saveFile = (file) => tx('readwrite', (s) => s.put(file));
-export const loadFile = (id) => tx('readonly', (s) => s.get(id));
-export const deleteFile = (id) => tx('readwrite', (s) => s.delete(id));
+export const saveFile = (file) => tx('files', 'readwrite', (s) => s.put(file));
+export const loadFile = (id) => tx('files', 'readonly', (s) => s.get(id));
+export const deleteFile = (id) => tx('files', 'readwrite', (s) => s.delete(id));
 
 export function checkName(name) {
   const clean = String(name || '').split(/[\\/]/).pop().replace(/[^\w.@+-]+/g, '_').slice(0, 120);

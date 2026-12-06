@@ -11,7 +11,6 @@ import { getSettings, getDraft, getDrafts, putDraft, removeDraft } from './store
 import { loadFile, deleteFile, toBase64, MAX_FILES } from './files.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
-export const MAX_PENDING = 20;
 export const EDITABLE = ['pending_review', 'rejected', 'failed'];
 const SEVERITIES = ['none', 'low', 'medium', 'high', 'critical'];
 
@@ -22,10 +21,6 @@ export function adapterFor(platform) {
 }
 
 export async function createDraft(params, client) {
-  const pending = Object.values(await getDrafts()).filter((d) => d.status === 'pending_review').length;
-  if (pending >= MAX_PENDING) {
-    throw new RunnerError('too_many_drafts', `${pending} drafts are already waiting for review. Wait for the user before drafting more.`);
-  }
   const fields = await validate(params.platform, params.handle, params);
   const now = new Date().toISOString();
   const draft = {
@@ -275,8 +270,8 @@ export async function waitForDecision(id, seconds) {
       resolve(await getDraft(id));
     };
     const listener = (changes, area) => {
-      const d = area === 'local' && changes.drafts?.newValue?.[id];
-      if (d && !['pending_review', 'submitting'].includes(d.status)) finish();
+      const d = area === 'local' && changes.drafts_changed?.newValue;
+      if (d?.id === id && !['pending_review', 'submitting'].includes(d.status)) finish();
     };
     const timer = setTimeout(finish, seconds * 1000);
     ext.storage.onChanged.addListener(listener);
@@ -439,7 +434,7 @@ export function customFields(defs, given = {}) {
 
 function webUrl(value) {
   const s = String(value).trim();
-  if (!/^https?:\/\/\S+$/i.test(s) || s.length > 2048) throw new RunnerError('bad_request', 'url must be an http(s) URL.');
+  if (!/^https?:\/\/\S+$/i.test(s) || s.length > 2048) throw new RunnerError('bad_request', 'url must be an http(s) URL. For a WebSocket, give the https:// URL of its handshake and name the wss:// endpoint in the description.');
   return s;
 }
 
@@ -488,6 +483,43 @@ export function publicDraft(d) {
     form_prefill: d.prefill ? { filled: d.prefill.filled, missed: d.prefill.missed, error: d.prefill.error } : undefined,
     next,
   };
+}
+
+// A draft as one row of a list: enough to recognise it and its outcome. get_draft has the rest.
+export function draftRow(d) {
+  return {
+    draft_id: d.id,
+    status: d.status,
+    platform: d.platform,
+    program: d.handle,
+    title: d.title,
+    asset: d.asset?.identifier || null,
+    weakness: d.weakness?.name || null,
+    severity: d.severity,
+    created_at: d.created_at,
+    review_note: d.review_note || undefined,
+    report_url: d.report?.url || undefined,
+  };
+}
+
+const STOP = new Set(['the', 'and', 'for', 'with', 'via', 'any', 'can', 'lets', 'into', 'from', 'that', 'this', 'are', 'its', 'when', 'other', 'user', 'users']);
+const words = (s) => new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)));
+
+// Other drafts for the same program that may report the same bug: the same asset and weakness,
+// or a title sharing at least half its words. Agents read these before going on.
+export function similarDrafts(draft, all, max = 5) {
+  const mine = words(draft.title);
+  return all
+    .filter((d) => d.id !== draft.id && d.platform === draft.platform && d.handle === draft.handle)
+    .filter((d) => {
+      if (draft.asset?.identifier && d.asset?.identifier === draft.asset.identifier && draft.weakness?.id && d.weakness?.id === draft.weakness.id) return true;
+      const theirs = words(d.title);
+      const shared = [...mine].filter((w) => theirs.has(w)).length;
+      return shared / Math.max(1, new Set([...mine, ...theirs]).size) >= 0.5;
+    })
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, max)
+    .map(draftRow);
 }
 
 async function announce(draft) {

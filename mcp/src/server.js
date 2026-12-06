@@ -16,7 +16,7 @@ Work like a careful researcher:
 1. Read the program with get_program before testing. Follow its key rules exactly (required headers, test account emails, rate limits, banned techniques).
 2. Call check_scope for every host or URL before you send it traffic. Only "in_scope" targets may be tested. "not_listed" means do not test.
 3. Sign up for test accounts with the user's platform email alias from get_email_alias (tags give one address per account), unless the program names another address. Mail to it reaches the user, not you: ask the user for any link or code it brings.
-4. Before drafting, check for duplicates with search_disclosed_reports (where the platform has it) and list_my_reports.
+4. Before drafting, check for duplicates with search_disclosed_reports (where the platform has it), list_my_reports, and list_drafts with platform and handle.
 5. Call get_report_requirements for the program. It lists the required fields, the program's custom fields with their allowed values, the in-scope assets, and whether the report is filed directly or finished in the platform's form. Pick the weakness with get_weaknesses: a HackerOne weakness, or the most specific Bugcrowd VRT entry, whose priority sets the baseline.
 6. draft_report never submits on its own. The user reviews each draft in the browser, unless they turned on auto-submit for that program. Attach evidence with attachments or attach_file. Use get_draft with wait_seconds to learn the outcome, and update_draft to address a rejection note.
 
@@ -40,6 +40,19 @@ const aliasLine = (alias) => (typeof alias === 'string' && PLAIN_ADDRESS.test(al
   : '');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Unknown parameters are refused rather than dropped: a dropped "program" would turn a search
+// for one program into a search of every program.
+function strict(shape) {
+  const known = Object.keys(shape);
+  return z.strictObject(shape, {
+    error: (issue) => {
+      if (issue.code !== 'unrecognized_keys') return undefined;
+      const hint = issue.keys.includes('program') && known.includes('handle') ? ' The program goes in handle.' : '';
+      return `Unknown parameter${issue.keys.length > 1 ? 's' : ''} ${issue.keys.map((k) => `"${k}"`).join(', ')}.${hint} This tool takes: ${known.join(', ')}.`;
+    },
+  });
+}
+
 export function createServer(bridge = new Bridge()) {
   const server = new McpServer({ name: 'scopedown', version: VERSION }, { instructions: INSTRUCTIONS });
 
@@ -58,7 +71,7 @@ export function createServer(bridge = new Bridge()) {
   const reply = (text) => ({ content: [{ type: 'text', text }] });
   const fail = (e) => ({ isError: true, content: [{ type: 'text', text: `${e.code || 'error'}: ${e.message}` }] });
 
-  const tool = (name, config, run) => server.registerTool(name, config, async (args) => {
+  const tool = (name, config, run) => server.registerTool(name, { ...config, inputSchema: strict(config.inputSchema) }, async (args) => {
     try {
       return await run(args ?? {});
     } catch (e) {
@@ -120,7 +133,7 @@ export function createServer(bridge = new Bridge()) {
 
   tool('list_scope_changes', {
     title: 'List new and changed scope',
-    description: 'Lists what changed in the scope of every program the user can submit to: assets added, removed or changed (in scope, bounty eligibility, max severity, notes), and programs that became available (a new private invitation or a launch) or went away. Newest first. Each change says when it happened (at) and who dated it: dated_by "platform" is the platform\'s own date, "scopedown" is when ScopeDown noticed. Each call first checks the platforms for changes; the first check reads every program and can take a few minutes, and later ones reuse what is stored. All filters work across every program. Before testing a new asset, read the program with get_program and run check_scope.',
+    description: 'Lists what changed in the scope of every program the user can submit to: assets added, removed or changed (in scope, bounty eligibility, max severity, notes), and programs that became available (a new private invitation or a launch) or went away. Newest first. Each change says when it happened (at) and who dated it: dated_by "platform" is the platform\'s own date, "scopedown" is when ScopeDown noticed. Each call first checks the platforms for changes and answers within about 20 seconds with what is stored. The first check reads every program and can take a few minutes: while checking is true, call again with refresh false a minute later for the rest. All filters work across every program. Before testing a new asset, read the program with get_program and run check_scope.',
     inputSchema: {
       platform: platform.optional().describe('Limit to one platform. Default: all.'),
       handle: handle.optional().describe('Only this program. Needs platform.'),
@@ -141,12 +154,9 @@ export function createServer(bridge = new Bridge()) {
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, async ({ browser: b, ...params }) => {
-    // The check can outlast one browser request, so wait for it in steps.
-    const deadline = Date.now() + 150_000;
-    let out = await send('list_scope_changes', { ...params, wait_seconds: 45 }, { browser: b, retry: true, timeoutMs: 80_000 });
-    while (out.checking && params.cursor === undefined && Date.now() < deadline) {
-      out = await send('list_scope_changes', { ...params, refresh: false, wait_seconds: 45 }, { browser: b, retry: true, timeoutMs: 80_000 });
-    }
+    // Many MCP clients give up on a call after 30 seconds, so wait at most 20 for the check and
+    // return what is stored; the reply says checking is true and the agent calls again.
+    const out = await send('list_scope_changes', { ...params, wait_seconds: 20 }, { browser: b, timeoutMs: 27_000 });
     return reply(UNTRUSTED + json(out));
   });
 
@@ -186,7 +196,7 @@ export function createServer(bridge = new Bridge()) {
 
   readTool('search_disclosed_reports', {
     title: 'Search disclosed reports',
-    description: 'Searches publicly disclosed reports (HackerOne Hacktivity), optionally for one program. Use it to avoid duplicates and to learn what a program has already fixed. Platforms without public disclosure return unsupported.',
+    description: 'HackerOne only. Searches publicly disclosed reports (Hacktivity), optionally for one program by handle. Use it to avoid duplicates and to learn what a program has already fixed. Bugcrowd has no public search, so for a Bugcrowd program use list_my_reports with handle.',
     inputSchema: { platform: platform.optional().describe('Default: the first platform with disclosed reports (hackerone).'), handle: handle.optional(), query: z.string().max(200).optional().describe('Words to search for, such as "ssrf webhook".'), limit: z.number().int().min(1).max(50).optional(), cursor, browser },
   }, { format: (r) => UNTRUSTED + json(r) });
 
@@ -198,7 +208,7 @@ export function createServer(bridge = new Bridge()) {
 
   readTool('get_my_report', {
     title: 'Get one of my reports',
-    description: 'Returns one of the user\'s reports with its state, severity and the comment thread, so you can see what triage asked for. Long threads page with thread_cursor. A disclosed report by someone else can be read too: check yours, which is true only for the user\'s own reports. A limited disclosure has no description; its summaries hold what was published. Supported where status shows report_threads (HackerOne).',
+    description: 'HackerOne only. Returns one of the user\'s reports with its state, severity and the comment thread, so you can see what triage asked for. Long threads page with thread_cursor. A disclosed report by someone else can be read too: check yours, which is true only for the user\'s own reports. A limited disclosure has no description; its summaries hold what was published. Platforms where status shows report_threads false (Bugcrowd) return unsupported; list_my_reports gives their state.',
     inputSchema: {
       platform,
       id: z.string().regex(/^[\w-]{1,40}$/).describe('Report id, as in hackerone.com/reports/<id>.'),
@@ -213,7 +223,7 @@ export function createServer(bridge = new Bridge()) {
     weakness: z.string().max(200).optional().describe('Weakness name or id from get_weaknesses, for example "Cross-site Scripting (XSS) - Stored" or a Bugcrowd VRT id.'),
     severity: z.enum(['none', 'low', 'medium', 'high', 'critical']).optional().describe('Your severity estimate. Be conservative. Required on HackerOne; on Bugcrowd it defaults to the VRT entry\'s priority.'),
     cvss_vector: z.string().max(200).optional().describe('Optional CVSS 3.1 or 4.0 vector supporting the severity.'),
-    url: z.string().max(2048).optional().describe('The exact URL where the issue occurs.'),
+    url: z.string().max(2048).optional().describe('The exact http(s) URL where the issue occurs. For a WebSocket, give the https:// URL of its handshake.'),
     http_request: z.string().max(30_000).optional().describe('One raw HTTP request that demonstrates the issue.'),
     custom_fields: z.record(z.string(), z.union([z.string(), z.boolean()])).optional().describe('Values for the program\'s custom fields, keyed by the key or label from get_report_requirements. Required ones must be set; list fields take one of their options.'),
     description: z.string().min(80).max(60_000).describe('Markdown: summary, exact steps to reproduce, and the requests or code needed. Reference an attached file inline with {{attachment:file-name.png}}. Never include secrets or data you were not authorized to access.'),
@@ -223,7 +233,7 @@ export function createServer(bridge = new Bridge()) {
 
   tool('draft_report', {
     title: 'Draft a report for review',
-    description: 'Creates a report draft for the user to review in the browser, with optional evidence files. Call get_report_requirements first. Nothing is sent to the platform until the user approves it, unless they turned on auto-submit for this program, in which case it is filed at once (attach files with this call in that case). The asset must be in scope and every required field set. Returns a draft id; call get_draft with wait_seconds to learn the outcome.',
+    description: 'Creates a report draft for the user to review in the browser, with optional evidence files. Call get_report_requirements first. Nothing is sent to the platform until the user approves it, unless they turned on auto-submit for this program, in which case it is filed at once (attach files with this call in that case). The asset must be in scope and every required field set. There is no limit on drafts. Returns a draft id, and similar_drafts when the same program already has drafts that may report the same bug; call get_draft with wait_seconds to learn the outcome.',
     inputSchema: { platform, handle, ...reportFields, attachments: files, browser },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, async ({ browser: b, attachments = [], ...params }) => {
@@ -266,7 +276,7 @@ export function createServer(bridge = new Bridge()) {
   tool('get_draft', {
     title: 'Get a draft and its review outcome',
     description: 'Returns a draft and its status: pending_review, submitting, submitted (with the report URL), rejected (with the user\'s note), handed_off (ScopeDown filled the platform\'s form and the user finishes it there; form_prefill lists what was filled and what was left to the user) or failed (with the platform error). Set wait_seconds to wait for the user\'s decision.',
-    inputSchema: { draft_id: z.string().min(1).max(64), wait_seconds: z.number().int().min(0).max(600).optional().describe('Wait up to this long for the status to leave pending_review. Default 0.'), browser },
+    inputSchema: { draft_id: z.string().min(1).max(64), wait_seconds: z.number().int().min(0).max(600).optional().describe('Wait up to this long for the status to leave pending_review. Default 0. If your client stops waiting for a tool after 30 seconds, keep this under 25 and call again.'), browser },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ draft_id: id, wait_seconds: wait = 0, browser: b }) => {
     // The wait happens here, in short polls, so no single browser request lasts long and a
@@ -288,15 +298,32 @@ export function createServer(bridge = new Bridge()) {
 
   readTool('list_drafts', {
     title: 'List drafts',
-    description: 'Lists report drafts created by agents, newest first, optionally by status.',
-    inputSchema: { status: z.enum(['pending_review', 'submitting', 'submitted', 'rejected', 'handed_off', 'failed']).optional(), limit: z.number().int().min(1).max(100).optional(), cursor, browser },
-  });
+    description: 'Lists report drafts created by agents, newest first, one short row each (get_draft has the full draft). Filter by program with platform and handle, which is how to check a program for drafts of the same bug.',
+    inputSchema: {
+      status: z.enum(['pending_review', 'submitting', 'submitted', 'rejected', 'handed_off', 'failed']).optional(),
+      platform: platform.optional().describe('Only drafts for this platform.'),
+      handle: handle.optional().describe('Only drafts for this program. Needs platform.'),
+      limit: z.number().int().min(1).max(100).optional().describe('Default 25.'),
+      cursor,
+      browser,
+    },
+  }, { format: rows('drafts') });
 
   return server;
 }
 
 function json(value) {
   return JSON.stringify(value, null, 2);
+}
+
+// Valid JSON with one compact row per line: a long list costs about a fifth less than indented.
+function rows(key) {
+  return (r) => {
+    const { [key]: list = [], ...rest } = r;
+    const head = JSON.stringify(rest).slice(0, -1);
+    const body = list.length ? `[\n${list.map((x) => JSON.stringify(x)).join(',\n')}\n]` : '[]';
+    return `${head}${head.length > 1 ? ',' : ''}"${key}":${body}}`;
+  };
 }
 
 export async function runServer() {

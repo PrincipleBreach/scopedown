@@ -1,7 +1,7 @@
-// Persistent state for the agent bridge: settings, drafts and the activity log, all in
-// browser.storage.local so they survive service worker restarts.
+// Persistent state for the agent bridge: settings and the activity log in browser.storage.local,
+// drafts in IndexedDB. Both survive service worker restarts.
 
-import { deleteFile } from './files.js';
+import { tx } from './db.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
 
@@ -14,9 +14,8 @@ function serial(fn) {
   return run;
 }
 
-// Drafts nobody is waiting on any more. The cap below drops only these.
+// Drafts nobody is waiting on any more.
 export const FINISHED = ['submitted', 'rejected', 'handed_off'];
-const DRAFT_LIMIT = 200;
 
 export const DEFAULT_SETTINGS = {
   agentEnabled: false,
@@ -68,41 +67,56 @@ export async function getActivity() {
   return activity;
 }
 
-export async function getDrafts() {
-  const { drafts = {} } = await ext.storage.local.get('drafts');
-  return drafts;
+// Drafts live in IndexedDB, one record each, with no cap on how many. Each change also writes
+// drafts_changed to storage.local, so pages and waiting agents hear about it through
+// storage.onChanged.
+let legacyChecked = false;
+
+// Before 1.3.0 every draft sat in one storage.local key. Moves them to IndexedDB once.
+export function migrateLegacyDrafts() {
+  return serial(async () => {
+    const { drafts } = await ext.storage.local.get('drafts');
+    if (drafts && typeof drafts === 'object') {
+      await tx('drafts', 'readwrite', (s) => { for (const d of Object.values(drafts)) if (d?.id) s.put(d); });
+      await ext.storage.local.remove('drafts');
+    }
+    legacyChecked = true;
+  });
 }
 
-export function putDraft(draft) {
-  return serial(async () => {
-    const drafts = await getDrafts();
-    drafts[draft.id] = draft;
-    // Past the limit the oldest finished drafts go, with their evidence files. A draft that
-    // still waits on the hunter or the platform is never dropped.
-    const over = Object.keys(drafts).length - DRAFT_LIMIT;
-    const gone = over > 0
-      ? Object.values(drafts).filter((d) => FINISHED.includes(d.status)).sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(0, over)
-      : [];
-    for (const d of gone) delete drafts[d.id];
-    await ext.storage.local.set({ drafts });
-    for (const a of gone.flatMap((d) => d.attachments || [])) await deleteFile(a.id).catch(() => {});
-    return draft;
-  });
+async function ready() {
+  if (!legacyChecked) await migrateLegacyDrafts();
+}
+
+function changed(id, status) {
+  return ext.storage.local.set({ drafts_changed: { id, status: status ?? null, at: Date.now() } });
+}
+
+export async function getDrafts() {
+  await ready();
+  const all = await tx('drafts', 'readonly', (s) => s.getAll());
+  return Object.fromEntries(all.map((d) => [d.id, d]));
+}
+
+export async function putDraft(draft) {
+  await ready();
+  await tx('drafts', 'readwrite', (s) => s.put(draft));
+  await changed(draft.id, draft.status);
+  return draft;
 }
 
 // Removes a draft and returns it, so the caller can delete its files.
-export function removeDraft(id) {
-  return serial(async () => {
-    const drafts = await getDrafts();
-    const gone = drafts[id] || null;
-    delete drafts[id];
-    await ext.storage.local.set({ drafts });
-    return gone;
-  });
+export async function removeDraft(id) {
+  await ready();
+  const gone = (await tx('drafts', 'readonly', (s) => s.get(id))) || null;
+  await tx('drafts', 'readwrite', (s) => s.delete(id));
+  await changed(id, null);
+  return gone;
 }
 
 export async function getDraft(id) {
-  return (await getDrafts())[id] || null;
+  await ready();
+  return (await tx('drafts', 'readonly', (s) => s.get(id))) || null;
 }
 
 export async function getConnection() {

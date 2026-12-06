@@ -197,6 +197,7 @@ globalThis.chrome = {
         for (const [k, v] of Object.entries(obj)) { changes[k] = { newValue: structuredClone(v) }; store[k] = structuredClone(v); }
         for (const l of listeners) l(changes, 'local');
       },
+      async remove(key) { delete store[key]; },
     },
     onChanged: { addListener: (l) => listeners.add(l), removeListener: (l) => listeners.delete(l) },
   },
@@ -619,7 +620,7 @@ test('a missing evidence file loads as nothing, not as a truthy request object',
 });
 
 test('drafts and log entries written at the same moment are all kept', async () => {
-  const { putDraft, getDrafts, logActivity, getActivity } = await import('../src/agent/store.js');
+  const { putDraft, getDrafts, removeDraft, logActivity, getActivity } = await import('../src/agent/store.js');
   const before = (await getActivity()).length;
   const at = new Date().toISOString();
   await Promise.all(Array.from({ length: 20 }, (_, i) => putDraft({ id: `d_race${i}`, created_at: at, status: 'pending_review', history: [] })));
@@ -627,23 +628,45 @@ test('drafts and log entries written at the same moment are all kept', async () 
   const drafts = await getDrafts();
   assert.equal(Array.from({ length: 20 }, (_, i) => `d_race${i}`).filter((id) => drafts[id]).length, 20);
   assert.equal((await getActivity()).length, Math.min(before + 10, 300));
-  await chrome.storage.local.set({ drafts: Object.fromEntries(Object.entries(drafts).filter(([id]) => !id.startsWith('d_race'))) });
+  for (const id of Object.keys(drafts).filter((x) => x.startsWith('d_race'))) await removeDraft(id);
 });
 
-test('past 200 drafts only finished ones are dropped, never one still waiting', async () => {
-  const { putDraft, getDrafts } = await import('../src/agent/store.js');
-  const saved = await getDrafts();
+test('drafts have no cap: agents keep drafting past 20 waiting, and nothing finished is dropped', async () => {
+  const { putDraft, getDrafts, removeDraft } = await import('../src/agent/store.js');
   const old = (n) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
-  const drafts = {};
-  for (let i = 0; i < 5; i++) drafts[`d_wait${i}`] = { id: `d_wait${i}`, created_at: old(i), status: 'pending_review', history: [] };
-  for (let i = 0; i < 200; i++) drafts[`d_done${i}`] = { id: `d_done${i}`, created_at: old(100 + i), status: 'submitted', history: [] };
-  await chrome.storage.local.set({ drafts });
-  await putDraft({ id: 'd_new', created_at: new Date().toISOString(), status: 'pending_review', history: [] });
-  const kept = await getDrafts();
-  assert.equal(Object.keys(kept).length, 200);
-  for (let i = 0; i < 5; i++) assert.ok(kept[`d_wait${i}`], `d_wait${i} was dropped`);
-  assert.ok(kept.d_new);
-  await chrome.storage.local.set({ drafts: saved });
+  const ids = [];
+  for (let i = 0; i < 30; i++) ids.push((await putDraft({ id: `d_wait${i}`, platform: 'hackerone', handle: 'other', title: `Waiting ${i}`, created_at: old(i), status: 'pending_review', history: [] })).id);
+  for (let i = 0; i < 250; i++) ids.push((await putDraft({ id: `d_done${i}`, platform: 'hackerone', handle: 'other', title: `Done ${i}`, created_at: old(100 + i), status: 'submitted', history: [] })).id);
+  const made = await dispatch('draft_report', { ...report, title: 'Stored XSS in a place no other draft names' }, null);
+  assert.equal(made.result.status, 'pending_review', 'a 31st waiting draft is created');
+  const all = await getDrafts();
+  assert.equal(ids.filter((id) => all[id]).length, 280, 'every draft is kept');
+  for (const id of [...ids, made.result.draft_id]) await removeDraft(id);
+});
+
+test('drafts stored by an earlier version in storage.local move to IndexedDB once', async () => {
+  const { migrateLegacyDrafts, getDraft, removeDraft } = await import('../src/agent/store.js');
+  await chrome.storage.local.set({ drafts: { d_legacy: { id: 'd_legacy', created_at: new Date().toISOString(), status: 'pending_review', title: 'Kept from 1.2', history: [] } } });
+  await migrateLegacyDrafts();
+  assert.equal((await getDraft('d_legacy')).title, 'Kept from 1.2');
+  assert.equal((await chrome.storage.local.get('drafts')).drafts, undefined, 'the old key is gone');
+  await removeDraft('d_legacy');
+});
+
+test('list_drafts filters by program and returns short rows; draft_report names similar drafts', async () => {
+  const first = await dispatch('draft_report', { ...report, title: 'Stored XSS in saved filter names runs for admins' }, null);
+  const similar = await dispatch('draft_report', { ...report, title: 'Stored XSS in saved filter names runs for every admin' }, null);
+  assert.ok(similar.result.similar_drafts.some((d) => d.draft_id === first.result.draft_id), 'the earlier draft is named');
+  assert.match(similar.result.similar_note, /same bug/);
+
+  const mine = await dispatch('list_drafts', { platform: 'hackerone', handle: 'security' });
+  assert.ok(mine.result.drafts.length >= 2);
+  assert.ok(mine.result.drafts.every((d) => d.program === 'security'));
+  const row = mine.result.drafts[0];
+  assert.deepEqual(Object.keys(row).filter((k) => row[k] !== undefined).sort(), ['asset', 'created_at', 'draft_id', 'platform', 'program', 'severity', 'status', 'title', 'weakness']);
+  assert.ok(JSON.stringify(row, null, 2).length < 450, 'a row stays short');
+  assert.equal((await dispatch('list_drafts', { platform: 'hackerone', handle: 'nobody' })).result.total, 0);
+  assert.equal((await dispatch('list_drafts', { handle: 'security' })).error.code, 'bad_request');
 });
 
 test('Submit files only the version the hunter reviewed', async () => {

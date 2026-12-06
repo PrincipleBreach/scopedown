@@ -5,7 +5,7 @@
 import { ADAPTERS, getAdapter } from '../platforms/index.js';
 import { checkScope } from './scope.js';
 import { RunnerError } from './runner.js';
-import { createDraft, updateDraft, waitForDecision, publicDraft, addAttachment, removeAttachment, stopAutoSubmit } from './drafts.js';
+import { createDraft, updateDraft, waitForDecision, publicDraft, draftRow, similarDrafts, addAttachment, removeAttachment, stopAutoSubmit } from './drafts.js';
 import { beginUpload, addChunk, finishUpload, uploadDraft } from './files.js';
 import { sweep, waitSweep, sweepStatus, listEvents, byProgram, KINDS, CATEGORIES, SEVERITIES, BACKFILL_DAYS } from './watch.js';
 
@@ -254,7 +254,7 @@ export function createOps({ build }) {
 
     async search_disclosed_reports(p) {
       const a = v.adapter(p.platform ?? ADAPTERS.find((x) => x.agent.disclosed)?.id);
-      if (!a.agent.disclosed) throw new RunnerError('unsupported', `${a.label} has no public disclosed-report search.`);
+      if (!a.agent.disclosed) throw new RunnerError('unsupported', `${a.label} has no public disclosed-report search. To check for duplicates there, call list_my_reports with platform and handle.`);
       await allowed(a);
       return a.agent.disclosed({ handle: v.handle(p.handle, { optional: true }), query: v.str(p.query, 200), limit: v.int(p.limit, 1, 50, 10), cursor: v.str(p.cursor, 20) });
     },
@@ -267,7 +267,7 @@ export function createOps({ build }) {
 
     async get_my_report(p) {
       const a = v.adapter(p.platform);
-      if (!a.agent.myReport) throw new RunnerError('unsupported', `${a.label} reports cannot be read in full yet. Use list_my_reports.`);
+      if (!a.agent.myReport) throw new RunnerError('unsupported', `${a.label} reports cannot be read in full yet. list_my_reports with platform and handle gives their title, state and severity.`);
       if (!/^[\w-]{1,40}$/.test(String(p.id))) throw new RunnerError('bad_request', 'id must be the report number.');
       await allowed(a);
       return a.agent.myReport(String(p.id), { cursor: v.str(p.thread_cursor, 300) });
@@ -279,7 +279,12 @@ export function createOps({ build }) {
       await allowed(a);
       const draft = await createDraft(p, client);
       const req = await a.agent.requirements(p.handle);
-      return { ...publicDraft(draft), ...(req.quota ? { quota: req.quota } : {}) };
+      const similar = similarDrafts(draft, Object.values(await getDrafts()));
+      return {
+        ...publicDraft(draft),
+        ...(req.quota ? { quota: req.quota } : {}),
+        ...(similar.length ? { similar_drafts: similar, similar_note: 'These drafts for the same program share the asset and weakness or most of the title. If one reports the same bug, tell the user and drop or merge this draft.' } : {}),
+      };
     },
 
     async update_draft(p, client) {
@@ -289,17 +294,22 @@ export function createOps({ build }) {
 
     async get_draft(p) {
       const id = v.str(p.draft_id, 64, { optional: false });
-      return publicDraft(await waitForDecision(id, v.int(p.wait_seconds, 0, 600, 0)));
+      const draft = await waitForDecision(id, v.int(p.wait_seconds, 0, 600, 0));
+      if (!draft) throw new RunnerError('not_found', `No draft ${id}. The user deleted it.`);
+      return publicDraft(draft);
     },
 
     async list_drafts(p) {
       if (p.status !== undefined && !STATUSES.includes(p.status)) throw new RunnerError('bad_request', `status must be one of ${STATUSES.join(', ')}.`);
       const limit = v.int(p.limit, 1, 100, 25);
       const from = Number(v.str(p.cursor, 10)) || 0;
+      const one = v.adapter(p.platform, { optional: true });
+      const handle = v.handle(p.handle, { optional: true });
+      if (handle && !one) throw new RunnerError('bad_request', 'Pass platform together with handle.');
       const all = Object.values(await getDrafts())
-        .filter((d) => !p.status || d.status === p.status)
+        .filter((d) => (!p.status || d.status === p.status) && (!one || d.platform === one.id) && (!handle || d.handle === handle))
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
-      return { total: all.length, drafts: all.slice(from, from + limit).map(publicDraft), next_cursor: from + limit < all.length ? String(from + limit) : null };
+      return { total: all.length, drafts: all.slice(from, from + limit).map(draftRow), next_cursor: from + limit < all.length ? String(from + limit) : null };
     },
 
     // Evidence files arrive in chunks: native messaging caps each message at 1 MB.

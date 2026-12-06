@@ -439,7 +439,7 @@ export function customFields(defs, given = {}) {
 
 function webUrl(value) {
   const s = String(value).trim();
-  if (!/^https?:\/\/\S+$/i.test(s) || s.length > 2048) throw new RunnerError('bad_request', 'url must be an http(s) URL.');
+  if (!/^https?:\/\/\S+$/i.test(s) || s.length > 2048) throw new RunnerError('bad_request', 'url must be an http(s) URL. For a WebSocket, give the https:// URL of its handshake and name the wss:// endpoint in the description.');
   return s;
 }
 

@@ -93,7 +93,7 @@ A sweep, per platform:
    - Bugcrowd: the version documents tagged `targets` since the stored one, plus the latest. Without a stored snapshot, the version before the oldest one read is the baseline.
 4. Compare with the stored snapshot by asset id (HackerOne's structured scope id, Bugcrowd's target id, both stable). Each change is dated by the platform where it can be (`created_at`, `updated_at`, or the brief version's `publishedAt`) and otherwise by the sweep. A partial read records no removals.
 
-Snapshots, events and per-platform state live in the IndexedDB database `scopedown-watch`. Events are kept 180 days, 20,000 at most. A sweep from the last 10 minutes is reused. `list_scope_changes` starts a sweep and waits up to 45 seconds per request; the MCP server polls until it ends or 150 seconds pass. With the Settings switch on, an alarm runs a sweep every 30 minutes and notifies about new in-scope assets and programs.
+Snapshots, events and per-platform state live in the IndexedDB database `scopedown-watch`. Events are kept 180 days, 20,000 at most. A sweep from the last 10 minutes is reused. `list_scope_changes` starts a sweep, waits up to 20 seconds for it and answers with what is stored, so the call stays under the 30-second limit some MCP clients set. While the sweep runs, the reply has `checking: true` and the agent calls again with `refresh: false`. With the Settings switch on, an alarm runs a sweep every 30 minutes and notifies about new in-scope assets and programs.
 
 ## Evidence files
 

@@ -140,6 +140,42 @@ test('get_email_alias forwards tags, and get_program names the alias above the p
   }
 });
 
+test('unknown parameters are refused, not dropped, and a long scope check answers within one short call', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'scopedown-'));
+  const { host, seen } = startFakeBrowser(home, (msg) => {
+    if (msg.op === 'list_scope_changes') return { value: { checking: true, total: 1, changes: [{ asset: 'api.example.com' }], note: ['Call again with refresh false in a minute.'] } };
+    return { value: { total: 0, reports: [] } };
+  });
+  const client = new Client({ name: 'bridge-test', version: '1.0.0' });
+  try {
+    await waitFor(() => existsSync(join(home, 'sockets')) && readdirSync(join(home, 'sockets')).some((f) => f.endsWith('.sock')));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI], env: { ...process.env, SCOPEDOWN_HOME: home } }));
+    const { tools } = await client.listTools();
+    for (const t of tools) assert.equal(t.inputSchema.additionalProperties, false, `${t.name} declares every parameter it takes`);
+
+    // Agents often name the program "program". Dropping it would search every program.
+    const search = await client.callTool({ name: 'search_disclosed_reports', arguments: { program: 'wix', query: 'ssrf' } });
+    assert.equal(search.isError, true);
+    assert.match(search.content[0].text, /"program"/);
+    assert.match(search.content[0].text, /handle/);
+    const scope = await client.callTool({ name: 'check_scope', arguments: { platform: 'bugcrowd', program: 'railway-mbb', targets: ['railway.com'] } });
+    assert.equal(scope.isError, true);
+    assert.match(scope.content[0].text, /handle/);
+    assert.equal(seen.filter((m) => m.type === 'request').length, 0, 'nothing reaches the extension');
+
+    const started = Date.now();
+    const changes = await client.callTool({ name: 'list_scope_changes', arguments: {} });
+    assert.ok(Date.now() - started < 25_000, 'clients with a 30 second limit get an answer');
+    assert.equal(JSON.parse(changes.content[0].text.slice(changes.content[0].text.indexOf('{'))).checking, true);
+    const asked = seen.filter((m) => m.op === 'list_scope_changes');
+    assert.equal(asked.length, 1, 'one request, no polling loop');
+    assert.ok(asked[0].params.wait_seconds <= 20);
+  } finally {
+    await client.close();
+    host.kill();
+  }
+});
+
 test('install registers the host for browsers that exist and nothing else', async () => {
   const home = mkdtempSync(join(tmpdir(), 'scopedown-home-'));
   process.env.SCOPEDOWN_HOME = join(home, '.scopedown');

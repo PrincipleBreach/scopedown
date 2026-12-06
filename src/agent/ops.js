@@ -254,7 +254,7 @@ export function createOps({ build }) {
 
     async search_disclosed_reports(p) {
       const a = v.adapter(p.platform ?? ADAPTERS.find((x) => x.agent.disclosed)?.id);
-      if (!a.agent.disclosed) throw new RunnerError('unsupported', `${a.label} has no public disclosed-report search.`);
+      if (!a.agent.disclosed) throw new RunnerError('unsupported', `${a.label} has no public disclosed-report search. To check for duplicates there, call list_my_reports with platform and handle.`);
       await allowed(a);
       return a.agent.disclosed({ handle: v.handle(p.handle, { optional: true }), query: v.str(p.query, 200), limit: v.int(p.limit, 1, 50, 10), cursor: v.str(p.cursor, 20) });
     },
@@ -267,7 +267,7 @@ export function createOps({ build }) {
 
     async get_my_report(p) {
       const a = v.adapter(p.platform);
-      if (!a.agent.myReport) throw new RunnerError('unsupported', `${a.label} reports cannot be read in full yet. Use list_my_reports.`);
+      if (!a.agent.myReport) throw new RunnerError('unsupported', `${a.label} reports cannot be read in full yet. list_my_reports with platform and handle gives their title, state and severity.`);
       if (!/^[\w-]{1,40}$/.test(String(p.id))) throw new RunnerError('bad_request', 'id must be the report number.');
       await allowed(a);
       return a.agent.myReport(String(p.id), { cursor: v.str(p.thread_cursor, 300) });

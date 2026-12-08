@@ -27,12 +27,14 @@ const TEAM_QUERY = `query ScopeDownTeam($handle: String!) {
       pageInfo { hasNextPage endCursor }
       nodes { ...Scope }
     }
+    scope_stats: structured_scopes_search(from: 0, size: 100) { total_count nodes { ...Stats } }
   }
 }
 fragment Scope on StructuredScope {
   id asset_identifier asset_type human_asset_type eligible_for_bounty eligible_for_submission
-  max_severity instruction confidentiality_requirement integrity_requirement availability_requirement
+  max_severity instruction confidentiality_requirement integrity_requirement availability_requirement updated_at
 }
+fragment Stats on StructuredScopeDocument { id total_resolved_reports }
 fragment Row on BountyTableRow {
   name low medium high critical low_minimum medium_minimum high_minimum critical_minimum
   structured_scope { asset_identifier }
@@ -43,7 +45,17 @@ const SCOPES_PAGE = `query ScopeDownScopes($handle: String!, $after: String) {
     connection: structured_scopes(first: 100, after: $after, archived: false) {
       pageInfo { hasNextPage endCursor }
       nodes { id asset_identifier asset_type human_asset_type eligible_for_bounty eligible_for_submission
-        max_severity instruction confidentiality_requirement integrity_requirement availability_requirement }
+        max_severity instruction confidentiality_requirement integrity_requirement availability_requirement updated_at }
+    }
+  }
+}`;
+
+// Resolved reports per asset, as the program's scope table shows them. HackerOne keeps the
+// count on its scope search, not on the asset.
+const STATS_PAGE = `query ScopeDownScopeStats($handle: String!, $from: Int!) {
+  team(handle: $handle) {
+    connection: structured_scopes_search(from: $from, size: 100) {
+      total_count nodes { ... on StructuredScopeDocument { id total_resolved_reports } }
     }
   }
 }`;
@@ -68,7 +80,7 @@ export function match(url) {
 }
 
 export function inPageArgs({ handle }) {
-  return [handle, { team: TEAM_QUERY, scopes: SCOPES_PAGE, rows: ROWS_PAGE }];
+  return [handle, { team: TEAM_QUERY, scopes: SCOPES_PAGE, rows: ROWS_PAGE, stats: STATS_PAGE }];
 }
 
 export async function fetchInPage(handle, queries) {
@@ -131,6 +143,13 @@ export async function fetchInPage(handle, queries) {
     if (team.bounty_table) {
       await drain(team.bounty_table.bounty_table_rows, queries.rows, (d) => d.team?.bounty_table?.connection);
     }
+    // The scope search pages by offset. A failed page leaves the counts it has; they are extra.
+    const stats = team.scope_stats;
+    for (let i = 0; stats?.nodes && stats.nodes.length < stats.total_count && i < 50; i++) {
+      const next = (await gql(queries.stats, { handle, from: stats.nodes.length })).team?.connection;
+      if (!next?.nodes?.length) break;
+      stats.nodes.push(...next.nodes);
+    }
     return { team, warnings };
   } catch (e) {
     return { error: String(e?.message || e) };
@@ -139,9 +158,20 @@ export async function fetchInPage(handle, queries) {
 
 const SEVERITY_ORDER = ['none', 'low', 'medium', 'high', 'critical'];
 
+// The number at the end of a HackerOne global id: StructuredScope/131855 and the scope search's
+// StructuredScopesIndex/131855 are the same asset.
+function dbNumber(id) {
+  try {
+    return /\/(\d+)$/.exec(atob(String(id)))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function normalize(raw, { fetchedAt }) {
   const t = raw.team;
   const currency = (t.currency || 'usd').toUpperCase();
+  const resolved = new Map((t.scope_stats?.nodes || []).filter((n) => dbNumber(n.id)).map((n) => [dbNumber(n.id), n.total_resolved_reports]));
   const scopes = (t.structured_scopes?.nodes || []).map((s) => {
     // CVSS environmental requirements in vector notation, for example "CR:H/IR:H/AR:M".
     const cia = [
@@ -160,6 +190,8 @@ export function normalize(raw, { fetchedAt }) {
       cia,
       notes: (s.instruction || '').trim(),
       notesFormat: 'markdown',
+      resolvedReports: resolved.get(dbNumber(s.id) ?? '') ?? null,
+      updatedAt: s.updated_at || null,
     };
   });
 

@@ -176,14 +176,20 @@ export function createOps({ build }) {
       const page = rows.slice(from, from + limit);
       const status = await sweepStatus();
       const watching = Object.values(status.platforms).map((x) => x.watching_since).filter(Boolean).sort()[0];
+      // Complete: no check is running and every platform asked about finished a full check once.
+      // Otherwise the list is missing programs not read yet, and says so first.
+      const checking = status.state === 'running';
+      const complete = !checking && platforms.every((id) => status.platforms[id]?.last_complete_at);
       return {
-        checking: status.state === 'running',
+        complete,
+        checking,
         sweep: status,
         total: rows.length,
         [group ? 'programs' : 'changes']: page,
         next_cursor: from + limit < rows.length ? String(from + limit) : null,
         note: [
-          status.state === 'running' ? 'ScopeDown is still checking the platforms, so more changes can appear. Call again with refresh false in a minute.' : null,
+          checking ? 'Partial list: ScopeDown is still checking the platforms, so programs not read yet are missing from this list. Call again with refresh false in a minute until complete is true.' : null,
+          !checking && !complete ? 'Partial list: a platform has not finished a full check yet (see sweep.platforms errors). Call again with refresh true.' : null,
           watching ? `Watching since ${watching}. New assets are dated by the platform up to ${BACKFILL_DAYS} days before that; removals and edits are known from then on.` : null,
           'dated_by "platform" means the platform dated the change; "scopedown" means when ScopeDown noticed it. Read the program with get_program and run check_scope before testing a new asset.',
         ].filter(Boolean).join(' '),
@@ -381,7 +387,19 @@ function summary(p, built) {
     group: s.group || undefined,
     bounty: s.bounty ?? undefined,
     max_severity: s.maxSeverity || undefined,
+    resolved_reports: s.resolvedReports ?? undefined,
+    updated_at: s.updatedAt || undefined,
   });
+  // The reward table as the program shows it: one row per asset, tier or scope group, one
+  // amount per severity column (HackerOne's Low to Critical, Bugcrowd's P1 to P5).
+  const rewards = p.rewards?.rows.length ? {
+    columns: p.rewards.columns,
+    rows: p.rewards.rows.map((r) => ({
+      applies_to: r.label.replace(/^(`+) ?(.*?) ?\1$/, '$2'),
+      ...Object.fromEntries(p.rewards.columns.map((c, i) => [c, r.cells[i] || null])),
+    })),
+    notes: p.rewards.notes || undefined,
+  } : null;
   return {
     platform: p.platform,
     handle: p.handle,
@@ -391,6 +409,7 @@ function summary(p, built) {
     submissions: p.status,
     offers_bounties: p.bounties,
     top_reward: built.topReward?.label || null,
+    rewards,
     rules: built.rules.map((r) => ({ topic: r.label, value: r.short.mono ? r.short.value : undefined, quotes: r.lines })),
     in_scope: p.scopes.filter((s) => s.inScope).map(pick),
     out_of_scope: p.scopes.filter((s) => !s.inScope).map(pick),

@@ -169,6 +169,18 @@ test('a sweep counts as running from the moment it starts', async () => {
   assert.equal((await watch.sweepStatus()).state, 'idle');
 });
 
+test('while a check runs, list_scope_changes says the list is partial', async () => {
+  const run = watch.sweep({ platforms: ['hackerone'], force: true });
+  const partial = await call('list_scope_changes', { refresh: false, since: '30d' });
+  assert.equal(partial.complete, false);
+  assert.equal(partial.checking, true);
+  assert.match(partial.note, /^Partial list: .*Call again with refresh false/);
+  await run;
+  const done = await call('list_scope_changes', { refresh: false, since: '30d' });
+  assert.equal(done.complete, true, 'every platform finished a full check');
+  assert.doesNotMatch(done.note, /Partial/);
+});
+
 test('a second sweep with nothing changed records nothing new', async () => {
   const before = (await all()).length;
   await sweep();

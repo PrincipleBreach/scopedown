@@ -57,13 +57,13 @@ YAML front matter; key rules quoted from the policy (required headers, test acco
 | --- | --- | --- |
 | `status` | Accounts, permissions, platforms and their capabilities | Same |
 | `get_email_alias` | Your `username@wearehackerone.com` alias, and `username+tag@` addresses for several test accounts | Your `username@bugcrowdninja.com` alias; Bugcrowd does not document `+tag` addresses |
-| `list_programs` | Programs you can submit to, private invitations, search, paging; each says whether it pays and takes submissions | Accepted private invitations of every kind, public bug bounties and VDPs, search, paging; the same fields |
-| `get_program` | Scope and policy as Markdown or JSON, public or private | Same, from the engagement brief |
+| `list_programs` | Programs you can submit to, private invitations, search, paging; each says whether it pays and takes submissions, its reward range and top reward, assets in scope, resolved reports, response efficiency and launch date | Accepted private invitations of every kind, public bug bounties and VDPs, search, paging; the same fields up to the top reward |
+| `get_program` | Scope and policy as Markdown or JSON, public or private; JSON has the reward table and each asset's resolved reports | Same, from the engagement brief; the reward table per scope group |
 | `check_scope` | Verdict per host, URL, IP or CIDR | Same, including `{subdomain}` targets |
 | `list_scope_changes` | Assets added, removed or changed on every program you can submit to, and new invitations, dated by HackerOne | Same, dated by the brief version that made the change |
 | `get_report_requirements` | Required fields, the program's custom fields, assets, filing route | Required fields, targets, quota, filing route |
 | `get_weaknesses` | The program's weaknesses (CWE) | VRT entries by full id with priority P1 to P5 |
-| `search_disclosed_reports` | Hacktivity | Not available on Bugcrowd |
+| `search_disclosed_reports` | Hacktivity, with the bounty paid | Not available on Bugcrowd |
 | `list_my_reports`, `get_my_report` | Your reports and their threads | Your submissions |
 | `draft_report`, `update_draft`, `attach_file`, `remove_attachment` | Drafts with evidence, validated against the program | Same |
 | `get_draft`, `list_drafts` | Outcome, waiting up to 10 minutes for your decision; drafts for one program, one short row each | Same |

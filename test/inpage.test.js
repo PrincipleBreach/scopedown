@@ -106,3 +106,31 @@ test('pageRequest runs a list of requests with one token and answers in order', 
   assert.equal(shellLoads, 1, 'one token for the whole list');
   assert.ok(most <= 3, `at most three at once, saw ${most}`);
 });
+
+test('resolved reports per asset come from every page of HackerOne\'s scope search', async () => {
+  // 150 assets: the first query holds 100 of them and the first 100 search documents; the rest
+  // page by offset. The search names an asset StructuredScopesIndex/<n> where the asset is StructuredScope/<n>.
+  const gid = (kind, n) => Buffer.from(`gid://hackerone/${kind}/${n}`).toString('base64');
+  const assets = Array.from({ length: 150 }, (_, i) => ({ id: gid('StructuredScope', 500 + i), asset_identifier: `a${i}.example.com`, eligible_for_submission: true, updated_at: '2026-01-02T00:00:00.000Z' }));
+  const docs = [...assets].reverse().map((a, i) => ({ id: gid('StructuredScopesIndex', 649 - i), total_resolved_reports: 649 - i }));
+  const froms = [];
+  globalThis.fetch = async (url, init = {}) => {
+    if ((init.method || 'GET') === 'GET') return new Response(`<meta name="csrf-token" content="${TOKEN}">`, { headers: { 'content-type': 'text/html' } });
+    const { query, variables } = JSON.parse(init.body);
+    if (/ScopeDownScopeStats/.test(query)) {
+      froms.push(variables.from);
+      return Response.json({ data: { team: { connection: { total_count: docs.length, nodes: docs.slice(variables.from, variables.from + 100) } } } });
+    }
+    if (/ScopeDownScopes/.test(query)) return Response.json({ data: { team: { connection: { pageInfo: { hasNextPage: false }, nodes: assets.slice(100) } } } });
+    return Response.json({ data: { team: { handle: 'big', name: 'Big', bounty_table: null,
+      structured_scopes: { pageInfo: { hasNextPage: true, endCursor: 'c100' }, nodes: assets.slice(0, 100) },
+      scope_stats: { total_count: docs.length, nodes: docs.slice(0, 100) } } } });
+  };
+  const raw = await hackerone.fetchInPage(...hackerone.inPageArgs({ handle: 'big' }));
+  assert.equal(raw.error, undefined, raw.error);
+  assert.deepEqual(froms, [100], 'one more page for the last 50 documents');
+  const p = hackerone.normalize(raw, { fetchedAt: '2026-11-23T00:00:00.000Z' });
+  assert.equal(p.scopes.length, 150);
+  assert.ok(p.scopes.every((s, i) => s.resolvedReports === 500 + i), 'each asset gets its own count, from either page');
+  assert.equal(p.scopes[0].updatedAt, '2026-01-02T00:00:00.000Z');
+});

@@ -1,5 +1,6 @@
 {
  "team": {
+  "id": "Z2lkOi8vaGFja2Vyb25lL0VuZ2FnZW1lbnRzOjpCdWdCb3VudHlQcm9ncmFtLzEz",
   "handle": "security",
   "name": "HackerOne",
   "url": "https://hackerone.com/security",
@@ -7,7 +8,7 @@
   "submission_state": "open",
   "offers_bounties": true,
   "currency": "usd",
-  "response_efficiency_percentage": 100,
+  "response_efficiency_percentage": 99,
   "only_cleared_hackers": false,
   "policy_setting": {
    "last_policy_change_at": "2026-11-18T10:03:27.900Z"
@@ -189,6 +190,7 @@
    },
    "nodes": [
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8z",
      "asset_identifier": "hackerone.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -198,9 +200,11 @@
      "instruction": "This is our main application that hackers and customers use to interact with each other. It connects with a database that contains information about vulnerability reports, users, and programs. This system’s backend is written in Ruby and exposes data to the client through GraphQL, rendered pages, and JSON endpoints.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:52:14.327Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS81",
      "asset_identifier": "api.hackerone.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -210,9 +214,11 @@
      "instruction": "This is our public API that customers use to read and interact with reports. To look for vulnerabilities in this asset, create a sandboxed program, select HackerOne Professional or HackerOne Enterprise in the Product Edition settings page, and create an API token. This system’s backend is written in Ruby, converts the request to a GraphQL query, and serializes the GraphQL result to JSON.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:52:00.995Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS82",
      "asset_identifier": "www.hackerone.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -222,9 +228,11 @@
      "instruction": "This is our marketing website. It does not contain any report or customer information. It may store information about hackers, such as information collected through the [penetration tester sign up form](https://www.hackerone.com/hackers/pentest-community-application). The website runs Drupal with a few customizations.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:52:29.888Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5NTk=",
      "asset_identifier": "app.pullrequest.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -234,9 +242,11 @@
      "instruction": "Please use your `@wearehackerone.com` email address when signing up.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:55:39.396Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5NjA=",
      "asset_identifier": "reviewer.pullrequest.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -246,9 +256,11 @@
      "instruction": "Please use your `@wearehackerone.com` email address when signing up.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:55:48.370Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5NjQ=",
      "asset_identifier": "hackerone-us-west-2-production-attachments.s3.us-west-2.amazonaws.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -258,9 +270,11 @@
      "instruction": "This is an Amazon S3 bucket that contains attachments of reports and activities. These attachments may contain confidential information. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-07-29T09:36:43.094Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS80MDkwNTY=",
      "asset_identifier": "www.wearehackerone.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -270,9 +284,11 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2023-05-26T08:40:08.619Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS80MDkwNTc=",
      "asset_identifier": "mta-sts.wearehackerone.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -282,9 +298,11 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2023-05-26T08:42:21.899Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS82OTE3",
      "asset_identifier": "errors.hackerone.net",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -294,9 +312,11 @@
      "instruction": "A separate domain that we use to capture information of client and server side exceptions.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:57:37.053Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS82OTE4",
      "asset_identifier": "https://*.hackerone-ext-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -306,9 +326,11 @@
      "instruction": "This domain is used to serve static marketing assets. No confidential information is stored on these systems. However, it is important to us that these assets cannot be updated by an unauthorized third-party.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:57:49.825Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTM=",
      "asset_identifier": "a5s.hackerone-ext-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -318,9 +340,11 @@
      "instruction": "This domain is used to serve static marketing assets. No confidential information is stored on these systems. However, it is important to us that these assets cannot be updated by an unauthorized third-party.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:53:15.251Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTQ=",
      "asset_identifier": "b5s.hackerone-ext-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -330,9 +354,11 @@
      "instruction": "This domain is used to serve static marketing assets. No confidential information is stored on these systems. However, it is important to us that these assets cannot be updated by an unauthorized third-party.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:53:28.566Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTU=",
      "asset_identifier": "hackerone-ext-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -342,9 +368,11 @@
      "instruction": "This domain is used to serve static marketing assets. No confidential information is stored on these systems. However, it is important to us that these assets cannot be updated by an unauthorized third-party.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:53:40.312Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS84",
      "asset_identifier": "https://*.hackerone-user-content.com/",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -354,9 +382,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.\n\n",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:58:00.278Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5NjM=",
      "asset_identifier": "ctf.hacker101.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -366,9 +396,11 @@
      "instruction": "The Hacker101 CTF domain, ctf.hacker101.com, is not connected to HackerOne's production environment. It is hosted on Amazon AWS. Users authenticate through HackerOne.com (OAuth). The maximum bounty for any vulnerability on this asset is $500 right now. The CTF challenges itself are not in scope for our bug bounty program.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:57:00.052Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTY=",
      "asset_identifier": "hackathon-photos.hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -378,9 +410,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:54:28.432Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTc=",
      "asset_identifier": "cover-photos.hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -390,9 +424,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:53:56.346Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTg=",
      "asset_identifier": "hackathon-photos-us-east-2.hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -402,9 +438,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:54:13.264Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NTk=",
      "asset_identifier": "profile-photos.hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -414,9 +452,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:55:11.326Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NjA=",
      "asset_identifier": "hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -426,9 +466,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:54:44.432Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NjE=",
      "asset_identifier": "profile-photos-us-east-2.hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -438,9 +480,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:55:00.151Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzE4NjI=",
      "asset_identifier": "cover-photos-us-east-2.hackerone-user-content.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -450,9 +494,11 @@
      "instruction": "This is an Amazon S3 bucket that contains profile and cover photos of users and programs. It does not contain any highly confidential information and would not impact the main application if it would be unreachable. A signed request is required to download an object.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:50:38.901Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8zODQ0NTY=",
      "asset_identifier": "hackerone.live",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -462,9 +508,11 @@
      "instruction": null,
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:57:25.310Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xNDk3OQ==",
      "asset_identifier": "*.vpn.hackerone.net",
      "asset_type": "OTHER",
      "human_asset_type": "Other",
@@ -474,9 +522,11 @@
      "instruction": "The HackerOne hacker VPN is used by hackers and HackerOne personnel. We'd be most interested in vulnerabilities that allow you to route traffic to other clients (lack of client isolation), routing traffic to internal HackerOne / Amazon networks, and bypassing [sslsplit](https://github.com/droe/sslsplit). Traffic routed through the VPN will originate from `66.232.20.0/23` or `206.166.248.0/23` (HackerOne netblocks). The VPN is based on OpenVPN.",
      "confidentiality_requirement": "not_defined",
      "integrity_requirement": "not_defined",
-     "availability_requirement": "not_defined"
+     "availability_requirement": "not_defined",
+     "updated_at": "2024-05-15T11:56:08.634Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMDM1Njkw",
      "asset_identifier": "https://hackerone.com/mcp",
      "asset_type": "OTHER",
      "human_asset_type": "Other",
@@ -486,9 +536,11 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2026-08-28T12:39:44.333Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS85MDAyMTk=",
      "asset_identifier": "https://github.com/Hacker0x01/react-datepicker",
      "asset_type": "OTHER",
      "human_asset_type": "Other",
@@ -498,9 +550,11 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2025-06-23T17:09:16.360Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS80",
      "asset_identifier": "support.hackerone.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -510,9 +564,11 @@
      "instruction": "This asset is hosted by Freshdesk (as of 2023-04-28), and as such these reports should be submitted to the appropriate program: https://hackerone.com/freshworks",
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2023-07-13T09:08:54.752Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5NjY=",
      "asset_identifier": "go.hacker.one",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -522,9 +578,11 @@
      "instruction": "This asset is hosted by Marketo, and as such these reports should be submitted to them directly.",
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2023-07-13T09:13:06.299Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5Njc=",
      "asset_identifier": "info.hacker.one",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -534,9 +592,11 @@
      "instruction": "This asset is hosted by Unbounce, and as such these reports should be submitted to them via https://unbounce.com/security/.",
      "confidentiality_requirement": "high",
      "integrity_requirement": "high",
-     "availability_requirement": "high"
+     "availability_requirement": "high",
+     "updated_at": "2022-06-03T14:55:31.167Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5Njg=",
      "asset_identifier": "ma.hacker.one",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -546,9 +606,11 @@
      "instruction": "This asset is hosted by Marketo, and as such these reports should be submitted to them directly.",
      "confidentiality_requirement": "high",
      "integrity_requirement": "high",
-     "availability_requirement": "high"
+     "availability_requirement": "high",
+     "updated_at": "2022-06-03T14:55:31.194Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS80NTUyNTI=",
      "asset_identifier": "h1.community",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -558,9 +620,11 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2023-07-27T20:21:30.214Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS80NTUyNTM=",
      "asset_identifier": "www.h1.community",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -570,9 +634,11 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2023-07-27T20:21:30.253Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS8xMzA5NjU=",
      "asset_identifier": "www.hackeronestatus.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -582,9 +648,11 @@
      "instruction": "This asset is hosted by Atlassian, and as such these reports should be submitted to their program instead via https://bugcrowd.com/statuspage. ",
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2022-06-03T14:53:58.005Z"
     },
     {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZS85MTk4Mjg=",
      "asset_identifier": "hackerone-swag.com",
      "asset_type": "URL",
      "human_asset_type": "URL",
@@ -594,7 +662,149 @@
      "instruction": null,
      "confidentiality_requirement": null,
      "integrity_requirement": null,
-     "availability_requirement": null
+     "availability_requirement": null,
+     "updated_at": "2025-07-14T21:47:03.657Z"
+    }
+   ]
+  },
+  "scope_stats": {
+   "total_count": 34,
+   "nodes": [
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC85MTk4Mjg=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTU=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTY=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTc=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NjE=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NjI=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5NjU=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5Njc=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC80NTUyNTI=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC80NTUyNTM=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTk=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTg=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC82OTE4",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5Njg=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NjA=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5NjA=",
+     "total_resolved_reports": 2
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC80",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5NjY=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC84",
+     "total_resolved_reports": 1
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xNDk3OQ==",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC85MDAyMTk=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8zODQ0NTY=",
+     "total_resolved_reports": 7
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5NjQ=",
+     "total_resolved_reports": 1
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC80MDkwNTc=",
+     "total_resolved_reports": 1
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC80MDkwNTY=",
+     "total_resolved_reports": 2
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTQ=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzE4NTM=",
+     "total_resolved_reports": 0
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC82OTE3",
+     "total_resolved_reports": 3
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMDM1Njkw",
+     "total_resolved_reports": 1
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC82",
+     "total_resolved_reports": 56
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5NjM=",
+     "total_resolved_reports": 2
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8xMzA5NTk=",
+     "total_resolved_reports": 11
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC81",
+     "total_resolved_reports": 22
+    },
+    {
+     "id": "Z2lkOi8vaGFja2Vyb25lL1N0cnVjdHVyZWRTY29wZXNJbmRleC8z",
+     "total_resolved_reports": 682
     }
    ]
   }

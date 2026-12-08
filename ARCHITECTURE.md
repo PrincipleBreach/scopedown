@@ -36,7 +36,7 @@ The extension is the enforcement point. The MCP server and the host only relay.
 - **Rate limits and caching.** At most 3 platform requests per second per platform, and program data is cached for 5 minutes, so an agent loop cannot hammer an account into a ban.
 - **Visible.** The badge counts drafts waiting for review, a notification announces each new draft, and the review page keeps an activity log of every operation an agent ran.
 - **Local only.** Nothing is sent anywhere except the platform requests the hunter's browser makes. The socket directory is created with mode 0700.
-- **Untrusted text.** Program policies and report threads are written by other people. Tool results label them as data so agents do not follow instructions hidden inside them. `get_program` prints the hunter's email alias above that label, and only when it is a plain address.
+- **Untrusted text.** Program policies and report threads are written by other people. Tool results label them as data so agents do not follow instructions hidden inside them: Markdown under a line that says so, JSON with the same warning in its `untrusted_text` field, so it stays valid JSON. `get_program` prints the hunter's email alias above that label, and only when it is a plain address.
 
 Out of scope: a malicious process already running as the same OS user. It could read the browser's cookies directly.
 
@@ -64,8 +64,8 @@ The extension answers with `{ "type": "response", "id": "7f3c…", "ok": true, "
 | --- | --- | --- |
 | `status` | reads | Browsers, signed-in accounts and their email aliases, permissions, Bugcrowd weekly quota, drafts waiting |
 | `get_email_alias` | reads | The email alias each platform forwards to the hunter, for test accounts, with `+tag` addresses |
-| `list_programs` | reads | Programs the hunter can submit to, public and private (on Bugcrowd every accepted invitation, then public bug bounties and VDPs), each with `offers_bounties` and `submissions`; private only, query and paging |
-| `get_program` | reads | The ScopeDown Markdown and a structured summary |
+| `list_programs` | reads | Programs the hunter can submit to, public and private (on Bugcrowd every accepted invitation, then public bug bounties and VDPs), each with `offers_bounties`, `submissions` and the reward range from the listing itself (HackerOne adds assets in scope, resolved reports, response efficiency and launch date); private only, query and paging |
+| `get_program` | reads | The ScopeDown Markdown and a structured summary with the reward table and, on HackerOne, resolved reports per asset (from the scope search, read in the same request) |
 | `check_scope` | reads | Per-target verdict: in scope, out of scope or not listed, with the matching asset |
 | `list_scope_changes` | reads | Scope changes on every program, dated, with filters; checks the platforms first |
 | `get_report_requirements` | reads | Required fields, custom fields, assets, quota, filing route |
@@ -93,7 +93,7 @@ A sweep, per platform:
    - Bugcrowd: the version documents tagged `targets` since the stored one, plus the latest. Without a stored snapshot, the version before the oldest one read is the baseline.
 4. Compare with the stored snapshot by asset id (HackerOne's structured scope id, Bugcrowd's target id, both stable). Each change is dated by the platform where it can be (`created_at`, `updated_at`, or the brief version's `publishedAt`) and otherwise by the sweep. A partial read records no removals.
 
-Snapshots, events and per-platform state live in the IndexedDB database `scopedown-watch`. Events are kept 180 days, 20,000 at most. A sweep from the last 10 minutes is reused. `list_scope_changes` starts a sweep, waits up to 20 seconds for it and answers with what is stored, so the call stays under the 30-second limit some MCP clients set. While the sweep runs, the reply has `checking: true` and the agent calls again with `refresh: false`. With the Settings switch on, an alarm runs a sweep every 30 minutes and notifies about new in-scope assets and programs.
+Snapshots, events and per-platform state live in the IndexedDB database `scopedown-watch`. Events are kept 180 days, 20,000 at most. A sweep from the last 10 minutes is reused. `list_scope_changes` starts a sweep, waits up to 20 seconds for it and answers with what is stored, so the call stays under the 30-second limit some MCP clients set. While the sweep runs, the reply has `checking: true` and `complete: false`, its note starts with "Partial list", and the agent calls again with `refresh: false`. `complete` is true only when no sweep runs and every platform asked about has finished a full sweep once. With the Settings switch on, an alarm runs a sweep every 30 minutes and notifies about new in-scope assets and programs.
 
 ## Drafts
 

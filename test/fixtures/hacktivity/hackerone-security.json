@@ -1,0 +1,167 @@
+{
+ "search": {
+  "total_count": 623,
+  "nodes": [
+   {
+    "severity_rating": "Low",
+    "cwe": "Server-Side Request Forgery (SSRF)",
+    "disclosed_at": "2026-12-01",
+    "total_awarded_amount": 200,
+    "report": {
+     "title": "SSRF Protection Bypass via IPv4-Compatible IPv6 Addresses in private_address_check",
+     "url": "https://hackerone.com/reports/4133874",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "Low",
+    "cwe": "Insufficiently Protected Credentials",
+    "disclosed_at": "2026-10-08",
+    "total_awarded_amount": null,
+    "report": {
+     "title": "HackerOne Code: a live password reset token reaches Datadog RUM, and the same session records the account it unlocks",
+     "url": "https://hackerone.com/reports/4071670",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "Critical",
+    "cwe": "Insecure Direct Object Reference (IDOR)",
+    "disclosed_at": "2026-10-01",
+    "total_awarded_amount": 15000,
+    "report": {
+     "title": "IDOR allows user to access report details via reference.json endpoint",
+     "url": "https://hackerone.com/reports/3862641",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "Low",
+    "cwe": "Insufficiently Protected Credentials",
+    "disclosed_at": "2026-09-24",
+    "total_awarded_amount": 200,
+    "report": {
+     "title": "HackerOne Code sends live password-reset tokens to Segment in automatic page events",
+     "url": "https://hackerone.com/reports/4000185",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "High",
+    "cwe": null,
+    "disclosed_at": "2026-07-29",
+    "total_awarded_amount": null,
+    "report": {
+     "title": "`exportReportPdf` mutation shows internal Activity",
+     "url": "https://hackerone.com/reports/3577216",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "High",
+    "cwe": "Code Injection",
+    "disclosed_at": "2026-06-17",
+    "total_awarded_amount": 7000,
+    "report": {
+     "title": "Authenticated Elasticsearch Painless script execution via Query.search.sort_query on hackerone.com/graphql",
+     "url": "https://hackerone.com/reports/3694007",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "Medium",
+    "cwe": "Improper Input Validation",
+    "disclosed_at": "2026-04-16",
+    "total_awarded_amount": null,
+    "report": {
+     "title": "Residual Malicious Payloads on HackerOne after Vulnerability Fixes",
+     "url": "https://hackerone.com/reports/3168691",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": null,
+    "cwe": null,
+    "disclosed_at": "2026-04-16",
+    "total_awarded_amount": null,
+    "report": {
+     "title": "DOS via Mutation Aliasing in GraphQL Account Recovery Phone Number Verification API",
+     "url": "https://hackerone.com/reports/3287208",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "Low",
+    "cwe": "Improper Access Control - Generic",
+    "disclosed_at": "2026-03-18",
+    "total_awarded_amount": null,
+    "report": {
+     "title": "Lack of Validation in Reward Redemption Allows Unlimited Burp Suite License Abuse",
+     "url": "https://hackerone.com/reports/3378540",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   },
+   {
+    "severity_rating": "High",
+    "cwe": "Misconfiguration",
+    "disclosed_at": "2025-08-15",
+    "total_awarded_amount": 12500,
+    "report": {
+     "title": "Internal Access to Hackerone confluence Docs",
+     "url": "https://hackerone.com/reports/3113398",
+     "substate": "resolved"
+    },
+    "team": {
+     "handle": "security",
+     "name": "HackerOne",
+     "currency": "usd"
+    }
+   }
+  ]
+ }
+}

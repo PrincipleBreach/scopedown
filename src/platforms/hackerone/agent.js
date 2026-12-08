@@ -66,26 +66,46 @@ export async function program(handle) {
   });
 }
 
-export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
-  const page = (after, first) => gql(`query ScopeDownPrograms($first: Int!, $after: String, $search: String) {
-    me { teams_that_i_can_submit_reports_to(first: $first, after: $after, search: $search) {
-      total_count pageInfo { hasNextPage endCursor }
-      edges { cursor node { handle name state offers_bounties submission_state } }
-    } }
-  }`, { first, after: after || null, search: query || null });
-  const row = (t) => ({
+// What each program row reads. All of it comes with the list, so ranking programs takes no
+// request per program. The reward range is the bounty table's lowest and highest cell; assets
+// in scope are counted the way the program page counts them.
+export const PROGRAM_ROW = `handle name state offers_bounties submission_state currency launched_at resolved_report_count
+  response_efficiency_percentage minimum_bounty_table_value maximum_bounty_table_value
+  assets_in_scope: structured_scopes_search(eligible_for_submission: true) { total_count }`;
+
+function programRow(t) {
+  const currency = t.currency ? t.currency.toUpperCase() : null;
+  const fmt = (n) => (currency === 'USD' ? '$' : `${currency || ''} `) + Number(n).toLocaleString('en-US');
+  const [min, max] = [t.minimum_bounty_table_value, t.maximum_bounty_table_value];
+  return {
     platform: 'hackerone',
     handle: t.handle,
     name: t.name,
     visibility: { public_mode: 'public', soft_launched: 'private', sandboxed: 'sandbox' }[t.state] || t.state,
     offers_bounties: t.offers_bounties,
     submissions: t.submission_state,
+    rewards: max ? (min && min !== max ? `${fmt(min)} - ${fmt(max)}` : fmt(max)) : null,
+    max_reward: max || null,
+    currency: max ? currency : null,
+    in_scope_assets: t.assets_in_scope?.total_count ?? null,
+    resolved_reports: t.resolved_report_count ?? null,
+    response_efficiency: t.response_efficiency_percentage ?? null,
+    launched_at: t.launched_at || null,
     url: `${H1}/${t.handle}`,
-  });
+  };
+}
+
+export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
+  const page = (after, first) => gql(`query ScopeDownPrograms($first: Int!, $after: String, $search: String) {
+    me { teams_that_i_can_submit_reports_to(first: $first, after: $after, search: $search) {
+      total_count pageInfo { hasNextPage endCursor }
+      edges { cursor node { ${PROGRAM_ROW} } }
+    } }
+  }`, { first, after: after || null, search: query || null });
 
   if (!privateOnly) {
     const conn = meList(await page(cursor, limit), 'teams_that_i_can_submit_reports_to', cursor);
-    return { programs: conn.edges.map((e) => row(e.node)), total: conn.total_count, next_cursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
+    return { programs: conn.edges.map((e) => programRow(e.node)), total: conn.total_count, next_cursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
   }
 
   // HackerOne cannot filter by visibility, so read pages of 100 and keep the private ones. The next
@@ -98,7 +118,7 @@ export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
     let i = 0;
     for (; i < conn.edges.length && out.length < limit; i++) {
       after = conn.edges[i].cursor;
-      if (PRIVATE_STATES.has(conn.edges[i].node.state)) out.push(row(conn.edges[i].node));
+      if (PRIVATE_STATES.has(conn.edges[i].node.state)) out.push(programRow(conn.edges[i].node));
     }
     more = i < conn.edges.length || conn.pageInfo.hasNextPage;
   }
@@ -158,12 +178,20 @@ export async function disclosed({ handle, query, limit = 10, cursor }) {
   if (words) parts.push(`(${words})`);
   if (cursor && !/^\d+$/.test(cursor)) throw new RunnerError('bad_request', 'Unknown cursor. Pass next_cursor from the previous page.');
   const from = Number(cursor || 0);
-  const data = await gql(`query ScopeDownHacktivity($q: String!, $from: Int!, $size: Int!) {
+  const data = await gql(HACKTIVITY, { q: parts.join(' AND '), from, size: limit });
+  return hacktivityPage(data, { from, limit });
+}
+
+export const HACKTIVITY = `query ScopeDownHacktivity($q: String!, $from: Int!, $size: Int!) {
     search(index: CompleteHacktivityReportIndex, query_string: $q, from: $from, size: $size, sort: { field: "latest_disclosable_activity_at", direction: DESC }) {
       total_count
-      nodes { ... on HacktivityDocument { severity_rating cwe disclosed_at report { title url substate } team { handle name } } }
+      nodes { ... on HacktivityDocument { severity_rating cwe disclosed_at total_awarded_amount report { title url substate } team { handle name currency } } }
     }
-  }`, { q: parts.join(' AND '), from, size: limit });
+  }`;
+
+// total_awarded_amount is the bounty paid, in the program's currency. HackerOne leaves it null
+// when nothing was paid and when the program hides its amounts, so null is "not shown", not 0.
+function hacktivityPage(data, { from, limit }) {
   const total = data.search.total_count;
   return {
     total,
@@ -174,6 +202,8 @@ export async function disclosed({ handle, query, limit = 10, cursor }) {
       severity: n.severity_rating || null,
       weakness: n.cwe || null,
       state: n.report.substate,
+      bounty: n.total_awarded_amount ?? null,
+      currency: n.total_awarded_amount != null && n.team?.currency ? n.team.currency.toUpperCase() : null,
       disclosed_at: n.disclosed_at,
     })),
     next_cursor: from + limit < Math.min(total, 10_000) ? String(from + limit) : null,

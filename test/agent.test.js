@@ -15,6 +15,9 @@ const listeners = new Set();
 
 const security = JSON.parse(readFileSync(new URL('./fixtures/hackerone-security.json', import.meta.url), 'utf8'));
 const tesla = JSON.parse(readFileSync(new URL('./fixtures/bugcrowd-tesla.json', import.meta.url), 'utf8'));
+// Captured signed out from public programs by scripts/capture-fixtures.mjs.
+const hacktivity = JSON.parse(readFileSync(new URL('./fixtures/hacktivity/hackerone-security.json', import.meta.url), 'utf8'));
+const h1Rows = JSON.parse(readFileSync(new URL('./fixtures/lists/hackerone-programs.json', import.meta.url), 'utf8')).teams.nodes;
 const VRT = [
   { id: 'cross_site_scripting_xss', name: 'Cross-Site Scripting (XSS)', children: [
     { id: 'stored', name: 'Stored', children: [
@@ -29,7 +32,6 @@ const VRT = [
   ] },
 ];
 security.team.id = Buffer.from('gid://hackerone/Engagements::BugBountyProgram/13').toString('base64');
-security.team.structured_scopes.nodes.forEach((n, i) => { n.id = Buffer.from(`gid://hackerone/StructuredScope/${1000 + i}`).toString('base64'); });
 
 const filedTitles = [];
 // HackerOne connections page with per-item cursors (base64 offsets, like "MQ" for 1). A bad
@@ -54,6 +56,7 @@ function answerGraphql(query, variables) {
     const teams = h1Teams.filter((t) => !variables.search || t.name.toLowerCase().includes(variables.search.toLowerCase()));
     return { me: { teams_that_i_can_submit_reports_to: h1Page(teams, variables.first, variables.after) } };
   }
+  if (/ScopeDownHacktivity/.test(query)) return structuredClone(hacktivity);
   if (/createReport\(input/.test(query)) {
     lastFiled = variables.input;
     if (refuseCreate) return { createReport: { was_successful: false, errors: { edges: [{ node: { field: 'severity_rating', message: 'is invalid' } }] }, report: null } };
@@ -837,4 +840,56 @@ test('get_email_alias respects a platform the user switched off', async () => {
   assert.equal(all.hackerone.email_alias, 'tester@wearehackerone.com');
   assert.match(all.bugcrowd.error, /turned off/);
   await setSettings({ platforms: {} });
+});
+
+test('search_disclosed_reports gives the bounty HackerOne paid, and null where it shows none', async () => {
+  const out = await dispatch('search_disclosed_reports', { handle: 'security' });
+  assert.equal(out.ok, true, JSON.stringify(out.error));
+  const byUrl = Object.fromEntries(out.result.reports.map((r) => [r.url, r]));
+  for (const n of hacktivity.search.nodes) {
+    const r = byUrl[n.report.url];
+    assert.equal(r.bounty, n.total_awarded_amount, n.report.url);
+    assert.equal(r.currency, n.total_awarded_amount == null ? null : 'USD');
+  }
+  assert.equal(byUrl['https://hackerone.com/reports/3862641'].bounty, 15000);
+  assert.ok(out.result.reports.some((r) => r.bounty === null), 'a report with no amount stays null, not 0');
+});
+
+test('HackerOne program rows carry what ranks a program: rewards, assets, resolved reports, response, launch', async () => {
+  h1Teams.push(...structuredClone(h1Rows));
+  const out = await dispatch('list_programs', { platform: 'hackerone', query: 'Shopify' });
+  assert.equal(out.ok, true, JSON.stringify(out.error));
+  const row = out.result.hackerone.programs.find((p) => p.handle === 'shopify');
+  const raw = h1Rows.find((t) => t.handle === 'shopify');
+  assert.equal(row.rewards, `$${raw.minimum_bounty_table_value.toLocaleString('en-US')} - $${raw.maximum_bounty_table_value.toLocaleString('en-US')}`);
+  assert.deepEqual([row.max_reward, row.currency], [raw.maximum_bounty_table_value, 'USD']);
+  assert.equal(row.in_scope_assets, raw.assets_in_scope.total_count);
+  assert.equal(row.resolved_reports, raw.resolved_report_count);
+  assert.equal(row.response_efficiency, raw.response_efficiency_percentage);
+  assert.equal(row.launched_at, raw.launched_at);
+  const asked = requests.filter((r) => /ScopeDownPrograms/.test(r.query || '')).at(-1).query;
+  for (const field of ['maximum_bounty_table_value', 'resolved_report_count', 'assets_in_scope']) assert.match(asked, new RegExp(field), `the list query asks for ${field}`);
+});
+
+test('get_program json carries the reward table, and HackerOne assets their resolved reports', async () => {
+  forget('h1:program:security');
+  const h1 = (await dispatch('get_program', { platform: 'hackerone', handle: 'security', format: 'json' })).result;
+  assert.deepEqual(h1.rewards.columns, ['Low', 'Medium', 'High', 'Critical']);
+  const main = h1.rewards.rows.find((r) => r.applies_to === 'hackerone.com');
+  assert.deepEqual([main.Low, main.Critical], ['$100 to $200', '$15,000']);
+  // The scope search names the same asset by the same number: StructuredScopesIndex/<n>, StructuredScope/<n>.
+  const num = (id) => Buffer.from(id, 'base64').toString().split('/').pop();
+  const counts = new Map(security.team.scope_stats.nodes.map((n) => [num(n.id), n.total_resolved_reports]));
+  for (const a of h1.in_scope) {
+    const node = security.team.structured_scopes.nodes.find((n) => n.asset_identifier.trim() === a.asset && n.eligible_for_submission);
+    assert.equal(a.resolved_reports, counts.get(num(node.id)), a.asset);
+    assert.equal(a.updated_at, node.updated_at);
+  }
+  assert.ok(h1.in_scope.some((a) => a.resolved_reports > 0));
+
+  const bc = (await dispatch('get_program', { platform: 'bugcrowd', handle: 'tesla', format: 'json' })).result;
+  const groups = tesla.brief.data.scope.filter((g) => g.inScope && Object.keys(g.rewardRangeData || {}).length);
+  assert.deepEqual(bc.rewards.rows.map((r) => r.applies_to), groups.map((g) => g.name.trim()));
+  assert.ok(bc.rewards.columns.every((c) => /^P[1-5]$/.test(c)));
+  assert.equal(bc.rewards.rows[0].P1, `$${groups[0].rewardRangeData[1].min.toLocaleString('en-US')} to $${groups[0].rewardRangeData[1].max.toLocaleString('en-US')}`);
 });

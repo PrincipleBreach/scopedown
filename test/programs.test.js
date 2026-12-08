@@ -147,7 +147,7 @@ test('rows say whether the engagement pays money and whether it takes submission
   const { seen } = await pageThrough({ limit: 100 });
   const by = Object.fromEntries(seen.map((p) => [p.handle, p]));
   for (const p of seen) {
-    assert.deepEqual(Object.keys(p), ['platform', 'handle', 'name', 'visibility', 'offers_bounties', 'submissions', 'rewards', 'url'], 'the HackerOne fields, plus rewards');
+    assert.deepEqual(Object.keys(p), ['platform', 'handle', 'name', 'visibility', 'offers_bounties', 'submissions', 'rewards', 'max_reward', 'currency', 'url'], 'the fields HackerOne rows carry too');
     assert.equal(typeof p.offers_bounties, 'boolean');
   }
   assert.equal(by['public-bb-00'].offers_bounties, true, 'a money range pays');
@@ -160,6 +160,11 @@ test('rows say whether the engagement pays money and whether it takes submission
   assert.equal(by['pay-for-success'].rewards, null);
   assert.equal(by['points-range'].rewards, 'Points - $3,000');
   assert.equal(by['public-vdp-0'].rewards, null);
+  // max_reward ranks programs without reading each one: the money at the top of the range.
+  assert.deepEqual([by['public-bb-00'].max_reward, by['public-bb-00'].currency], [5000, 'USD']);
+  assert.equal(by['points-range'].max_reward, 3000, 'points below, money at the top');
+  assert.deepEqual([by['points-only'].max_reward, by['points-only'].currency], [null, null], 'points are not money');
+  assert.equal(by['pay-for-success'].max_reward, null);
 
   assert.equal(by['public-bb-00'].submissions, 'open');
   assert.equal(by['ends-later'].submissions, 'open', 'an end date still ahead is open');

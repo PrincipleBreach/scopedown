@@ -1,0 +1,70 @@
+{
+ "teams": {
+  "nodes": [
+   {
+    "handle": "security",
+    "name": "HackerOne",
+    "state": "public_mode",
+    "offers_bounties": true,
+    "submission_state": "open",
+    "currency": "usd",
+    "launched_at": "2013-11-06T00:00:00.000Z",
+    "resolved_report_count": 1047,
+    "response_efficiency_percentage": 99,
+    "minimum_bounty_table_value": 100,
+    "maximum_bounty_table_value": 15000,
+    "assets_in_scope": {
+     "total_count": 26
+    }
+   },
+   {
+    "handle": "gitlab",
+    "name": "GitLab",
+    "state": "public_mode",
+    "offers_bounties": true,
+    "submission_state": "open",
+    "currency": "usd",
+    "launched_at": "2016-02-06T01:31:16.454Z",
+    "resolved_report_count": 2315,
+    "response_efficiency_percentage": 87,
+    "minimum_bounty_table_value": 100,
+    "maximum_bounty_table_value": 35000,
+    "assets_in_scope": {
+     "total_count": 19
+    }
+   },
+   {
+    "handle": "shopify",
+    "name": "Shopify",
+    "state": "public_mode",
+    "offers_bounties": true,
+    "submission_state": "open",
+    "currency": "usd",
+    "launched_at": "2015-04-09T18:44:14.695Z",
+    "resolved_report_count": 2588,
+    "response_efficiency_percentage": 44,
+    "minimum_bounty_table_value": 500,
+    "maximum_bounty_table_value": 200000,
+    "assets_in_scope": {
+     "total_count": 24
+    }
+   },
+   {
+    "handle": "github",
+    "name": "GitHub",
+    "state": "public_mode",
+    "offers_bounties": true,
+    "submission_state": "open",
+    "currency": "usd",
+    "launched_at": "2016-04-12T19:17:52.021Z",
+    "resolved_report_count": 2232,
+    "response_efficiency_percentage": 44,
+    "minimum_bounty_table_value": 250,
+    "maximum_bounty_table_value": 10000,
+    "assets_in_scope": {
+     "total_count": 27
+    }
+   }
+  ]
+ }
+}

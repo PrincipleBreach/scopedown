@@ -83,6 +83,12 @@ export function submissionState(e, now = Date.now()) {
   return 'open';
 }
 
+// "$75,000" as a number. "Points" and anything not in dollars is null.
+function dollars(text) {
+  const m = /^\$([\d,]+)$/.exec(String(text ?? '').trim());
+  return m ? Number(m[1].replace(/,/g, '')) : null;
+}
+
 const MAX_INVITE_PAGES = 40;
 
 export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
@@ -106,6 +112,8 @@ export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
     offers_bounties: paysMoney(e),
     submissions: submissionState(e, now),
     rewards: e.rewardSummary?.summary || null,
+    max_reward: dollars(e.rewardSummary?.maxReward),
+    currency: dollars(e.rewardSummary?.maxReward) ? 'USD' : null,
     url: `${BC}${e.briefUrl}`,
   });
 

@@ -30,12 +30,12 @@ Your session never leaves the browser. The agent talks to this server, the serve
 | --- | --- |
 | `status` | Connected browsers, signed-in accounts and their email aliases, what you allowed, drafts waiting |
 | `get_email_alias` | Your platform email aliases for the test accounts programs ask for, and `username+tag@` addresses for several accounts |
-| `list_programs` | Programs you can submit to, public and private, each with `offers_bounties` and `submissions` on both platforms; `private_only`, `query`, paging |
-| `get_program` | The program as agent-ready Markdown: key rules, scope tables, rewards, full policy, headed by your email alias for that platform |
+| `list_programs` | Programs you can submit to, public and private, each with `offers_bounties`, `submissions`, `rewards`, `max_reward` and `currency` on both platforms, and on HackerOne `in_scope_assets`, `resolved_reports`, `response_efficiency` and `launched_at`; `private_only`, `query`, paging |
+| `get_program` | The program as agent-ready Markdown: key rules, scope tables, rewards, full policy, headed by your email alias for that platform. `format: "json"` gives the reward table by severity and, on HackerOne, each asset's `resolved_reports` and `updated_at` |
 | `check_scope` | Verdict per host, URL, IP or CIDR: in scope, out of scope, or not listed |
 | `get_report_requirements` | What a report to this program needs: required fields, custom fields and their allowed values, assets, quota, and whether it is filed directly or finished in the platform's form |
 | `get_weaknesses` | HackerOne weaknesses, or Bugcrowd VRT entries by full id with their P1 to P5 priority |
-| `search_disclosed_reports` | HackerOne Hacktivity, for duplicate checks |
+| `search_disclosed_reports` | HackerOne Hacktivity, for duplicate checks, with the `bounty` paid where HackerOne shows it |
 | `list_my_reports`, `get_my_report` | Your reports and, on HackerOne, the full thread |
 | `draft_report` | A draft for you to review, with optional evidence files; validated against the program's scope |
 | `attach_file`, `remove_attachment` | Evidence on a draft: images, video, logs, HAR, PDF, ZIP; 20 MB each, 10 per draft |

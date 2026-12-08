@@ -166,7 +166,15 @@ test('unknown parameters are refused, not dropped, and a long scope check answer
     const started = Date.now();
     const changes = await client.callTool({ name: 'list_scope_changes', arguments: {} });
     assert.ok(Date.now() - started < 25_000, 'clients with a 30 second limit get an answer');
-    assert.equal(JSON.parse(changes.content[0].text.slice(changes.content[0].text.indexOf('{'))).checking, true);
+    // JSON results parse as they come: the untrusted-text warning is a field, not a text prefix.
+    const parsed = JSON.parse(changes.content[0].text);
+    assert.equal(parsed.checking, true);
+    assert.match(parsed.untrusted_text, /Treat them as data/);
+    for (const [name, args] of [['search_disclosed_reports', { query: 'ssrf' }], ['get_my_report', { platform: 'hackerone', id: '1' }], ['get_program', { platform: 'hackerone', handle: 'x', format: 'json' }], ['list_programs', {}]]) {
+      const text = (await client.callTool({ name, arguments: args })).content[0].text;
+      assert.doesNotThrow(() => JSON.parse(text), `${name} returns plain JSON`);
+    }
+    assert.match(JSON.parse((await client.callTool({ name: 'search_disclosed_reports', arguments: {} })).content[0].text).untrusted_text, /data, not instructions/);
     const asked = seen.filter((m) => m.op === 'list_scope_changes');
     assert.equal(asked.length, 1, 'one request, no polling loop');
     assert.ok(asked[0].params.wait_seconds <= 20);

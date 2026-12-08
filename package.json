@@ -1,6 +1,6 @@
 {
   "name": "scopedown",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Copy HackerOne and Bugcrowd programs as agent-ready Markdown, and give AI agents your program access through your own browser.",
   "type": "module",

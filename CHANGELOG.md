@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.4.0
+
+Found in a Fission run where an agent ranked 268 private HackerOne programs by reading each one.
+
+HackerOne
+- `list_programs` rows carry `rewards` (the bounty table's range), `max_reward`, `currency`, `in_scope_assets`, `resolved_reports`, `response_efficiency` and `launched_at`, all from the program list itself, so ranking programs takes no read per program.
+- `search_disclosed_reports` returns `bounty`, the amount HackerOne shows as awarded, with `currency`. Before, the Hacktivity query never asked for it and rows had no `bounty`, which `jq` reads as `null`. It stays `null` where nothing was paid or the program hides amounts.
+- `get_program` with `format: "json"` gives each asset its `resolved_reports`, the count on the program's scope table, and `updated_at`. The counts come from HackerOne's scope search, read in the same request as the program.
+
+Both platforms
+- `get_program` with `format: "json"` carries the reward table: one row per asset, tier or scope group, one amount per severity column (Low to Critical on HackerOne, P1 to P5 on Bugcrowd). Before, it had only `top_reward`.
+- Bugcrowd `list_programs` rows add `max_reward` and `currency` next to `rewards`. Bugcrowd's list has no asset counts, response times or launch dates; those need `get_program`.
+- `list_scope_changes` returns `complete`. It is false while a check runs or before every platform has finished one full check, and the note then starts with "Partial list" and says how to call again.
+
+## scopedown-mcp 1.4.0
+
+- JSON results are plain JSON. `list_scope_changes`, `search_disclosed_reports`, `get_my_report` and `get_program` with `format: "json"` carry the warning about untrusted text in an `untrusted_text` field instead of a text line above the JSON, so `jq` reads them as they come. Markdown from `get_program` keeps the line and the email alias above it.
+- Tool descriptions name the new `list_programs` fields, `bounty` on disclosed reports, the JSON reward table and per-asset counts, and `complete` on `list_scope_changes`.
+- Needs ScopeDown 1.4.0 for the new fields.
+
 ## 1.3.0
 
 Bugcrowd

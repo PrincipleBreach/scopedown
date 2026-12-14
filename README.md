@@ -10,7 +10,7 @@ ScopeDown turns a HackerOne or Bugcrowd program into one clean Markdown file for
 
 ## Install
 
-The Chrome Web Store listing is in review, and the Firefox add-on comes next. Until they are live, install a release build:
+The Chrome Web Store listing is live and you can install extension from [here](https://chromewebstore.google.com/detail/scopedown/cmckgjmbejafmpngecmdbjilcjnhcagl?authuser=0&hl=en-GB), and the Firefox add-on comes next. Until they are live, install a release build:
 
 - **Chrome, Brave, Edge and other Chromium browsers:** download `scopedown-<version>-chrome.zip` from the [latest release](https://github.com/PrincipleBreach/scopedown/releases/latest) and unzip it. Open `chrome://extensions`, turn on Developer mode, click **Load unpacked** and pick the folder.
 - **Firefox 142 or later:** download `scopedown-<version>-firefox.zip`, open `about:debugging`, click **This Firefox**, then **Load Temporary Add-on** and pick the zip. Firefox removes temporary add-ons when it restarts.

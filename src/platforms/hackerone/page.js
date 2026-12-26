@@ -155,15 +155,21 @@ export async function fillHackerOneForm(data) {
   if (data.weakness) picks.push(['Weakness', 'Search Weaknessess', 'spec-weakness-suggestion', data.weakness]);
   const results = new Map();
   for (const [field, search, cls, wanted] of picks) results.set(field, await choose(search, cls, wanted));
-  if (data.severity) {
-    const method = main.querySelector('#severity-calculator-selector-dropdown');
+  // Picking an asset reloads the severity step, so wait for its method menu to come back.
+  const label = data.severity ? data.severity[0].toUpperCase() + data.severity.slice(1) : '';
+  const rateButton = () => [...main.querySelectorAll('form button')].find((b) => b.textContent.trim() === label);
+  const rated = () => {
+    const b = rateButton();
+    return Boolean(b) && (/--selected/.test(b.className) || b.getAttribute('aria-pressed') === 'true');
+  };
+  const rate = async () => {
+    const method = await until(() => main.querySelector('#severity-calculator-selector-dropdown'), 8000);
     const manual = !method || /manual/i.test(method.textContent) || await pick(method.querySelector('input[id^="react-select-"]'), 'Manual');
-    const label = data.severity[0].toUpperCase() + data.severity.slice(1);
-    const rate = manual && await until(() => [...main.querySelectorAll('form button')].find((b) => b.textContent.trim() === label), 3000);
-    rate?.click();
-    const ok = Boolean(rate) && Boolean(await until(() => /--selected/.test(rate.className) || rate.getAttribute('aria-pressed') === 'true', 2000));
-    note('Severity', ok, manual ? 'set it by hand' : 'this program asks for the calculator');
-  }
+    if (!manual) return 'this program asks for the calculator';
+    (await until(rateButton, 3000))?.click();
+    return (await until(rated, 2000)) ? 'ok' : 'set it by hand';
+  };
+  let severity = data.severity ? await rate() : null;
 
   // Settle: the form's autosave replies can reset a field filled while they were in flight.
   // Re-apply whatever changed until a round finds nothing to fix.
@@ -178,8 +184,10 @@ export async function fillHackerOneForm(data) {
     for (const [field, search, cls, wanted] of picks) {
       if (results.get(field) === 'ok' && !(await selected(search, wanted))) { results.set(field, await choose(search, cls, wanted)); fixed = true; }
     }
+    if (severity === 'set it by hand' || (severity === 'ok' && !rated())) { severity = await rate(); fixed = true; }
     if (!fixed) break;
   }
+  if (severity) note('Severity', severity === 'ok' && rated(), severity === 'ok' ? 'set it by hand' : severity);
   for (const [field, selector, value] of texts) {
     const el = main.querySelector(selector);
     if (out.filled.includes(field) && el?.value !== value) {
@@ -189,7 +197,7 @@ export async function fillHackerOneForm(data) {
   }
   for (const [field, search, , wanted] of picks) {
     const r = results.get(field) === 'ok' && !(await selected(search, wanted)) ? 'not selected' : results.get(field);
-    note(field, r === 'ok', r === 'missing' ? `the form has no ${field.toLowerCase()} step` : 'pick it by hand');
+    note(field, r === 'ok', r === 'missing' ? `the form has no ${field.toLowerCase()} step` : r === 'not offered' ? 'this program does not offer it; pick another' : 'pick it by hand');
   }
 
   main.querySelector('[name="report[title]"]')?.scrollIntoView({ block: 'center' });

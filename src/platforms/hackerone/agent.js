@@ -129,10 +129,12 @@ export async function listPrograms({ privateOnly, query, limit = 25, cursor }) {
   };
 }
 
+// Only the weaknesses the program accepts. HackerOne also returns the ones a program hides, which
+// its report form does not offer.
 export async function weaknesses(handle, { query, limit = 20, cursor }) {
   const search = async (text, first, after) => {
     const data = await gql(`query ScopeDownWeaknesses($handle: String!, $first: Int!, $after: String, $search: String) {
-      team(handle: $handle) { team_weaknesses(first: $first, after: $after, search: $search) {
+      team(handle: $handle) { team_weaknesses(first: $first, after: $after, search: $search, where: { states: [enabled] }) {
         total_count pageInfo { hasNextPage endCursor } nodes { instruction weakness { id name external_id } }
       } }
     }`, { handle, first, after: after || null, search: text || null });
@@ -156,18 +158,40 @@ export async function weaknesses(handle, { query, limit = 20, cursor }) {
   };
 }
 
-// Finds exactly one weakness for a draft, by id, CWE or name.
+// Finds exactly one weakness for a draft, by id, CWE, name, or "name (cwe-id)" as errors list them.
 export async function resolveWeakness(handle, input) {
-  const want = String(input).trim();
-  const { weaknesses: found } = await weaknesses(handle, { query: want.replace(/^cwe-?/i, ''), limit: 20 });
+  let want = String(input).trim();
+  let id = null;
+  if (globalId(want, 'Weakness')) {
+    // The search reads names and CWE ids only, so an id is turned into its name first.
+    id = want;
+    const data = await gql('query ScopeDownWeakness($id: ID!) { node(id: $id) { ... on Weakness { name } } }', { id });
+    want = data?.node?.name || want;
+  }
+  const [, name, code] = want.match(/^(.*\S)\s*\(((?:cwe|capec)-\d+)\)$/i) || [null, want, null];
+  const { weaknesses: found } = await weaknesses(handle, { query: name.replace(/^cwe-?/i, ''), limit: 20 });
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const exact = found.filter((w) => w.id === want || norm(w.name) === norm(want) || norm(w.cwe) === norm(want) || norm(w.cwe) === norm(`cwe ${want}`));
+  let exact = id ? found.filter((w) => w.id === id)
+    : found.filter((w) => (norm(w.name) === norm(name) && (!code || norm(w.cwe) === norm(code))) || norm(w.cwe) === norm(name) || norm(w.cwe) === norm(`cwe ${name}`));
+  // A CWE and a CAPEC entry can share a name. Reports are classified by CWE.
+  if (exact.length > 1) {
+    const cwe = exact.filter((w) => /^cwe-/i.test(w.cwe || ''));
+    if (cwe.length === 1) exact = cwe;
+  }
   if (exact.length === 1) return exact[0];
   if (found.length === 1) return found[0];
   const candidates = (exact.length ? exact : found).slice(0, 8).map((w) => `${w.name}${w.cwe ? ` (${w.cwe})` : ''}`);
   throw new RunnerError(found.length ? 'ambiguous_weakness' : 'unknown_weakness', found.length
     ? `"${want}" matches several weaknesses. Pick one: ${candidates.join('; ')}.`
-    : `No weakness on this program matches "${want}". Use get_weaknesses to search.`);
+    : `This program does not accept a weakness matching "${want}". Use get_weaknesses to find one it does.`);
+}
+
+function globalId(id, kind) {
+  try {
+    return new RegExp(`/${kind}/\\d+$`).test(atob(id));
+  } catch {
+    return false;
+  }
 }
 
 export async function disclosed({ handle, query, limit = 10, cursor }) {
@@ -270,7 +294,7 @@ async function disclosedPage(id) {
 }
 
 // HackerOne ids arrive as GraphQL global ids ("gid://hackerone/Weakness/60", base64);
-// createReport takes the number at the end.
+// the report form sends the number at the end.
 export function dbId(id) {
   if (id == null) return null;
   if (/^\d+$/.test(String(id))) return Number(id);
@@ -282,10 +306,24 @@ export function dbId(id) {
   }
 }
 
-// Files a draft the way HackerOne's report form does: each evidence file goes to /attachments,
-// then one createReport call. `progress` records each finished step, so a worker restart resumes
-// without uploading twice, and never files the report twice: an attempt is recorded before
-// createReport, and a resumed run first looks for a report with this title filed since then.
+// Rails' nested form encoding, as the report form sends it: report[severity][rating]=high.
+function formBody(fields) {
+  const out = new URLSearchParams();
+  const add = (key, value) => {
+    if (value == null) return;
+    if (Array.isArray(value)) for (const v of value) add(`${key}[]`, v);
+    else if (typeof value === 'object') for (const [k, v] of Object.entries(value)) add(`${key}[${k}]`, v);
+    else out.append(key, String(value));
+  };
+  for (const [k, v] of Object.entries(fields)) add(k, v);
+  return out.toString();
+}
+
+// Files a draft with the request HackerOne's report form sends: each evidence file goes to
+// /attachments, then one POST to /<handle>/reports. (The createReport mutation answers hunters
+// with "Insufficient permissions".) `progress` records each finished step, so a worker restart
+// resumes without uploading twice, and never files the report twice: an attempt is recorded
+// before the POST, and a later run first looks for a report with this title filed since then.
 export async function fileReport(draft, { files = [], progress = async () => {} } = {}) {
   const done = { ...(draft.filing || {}) };
   if (done.report_id) return { report_id: done.report_id, url: `${H1}/reports/${done.report_id}` };
@@ -315,25 +353,59 @@ export async function fileReport(draft, { files = [], progress = async () => {} 
 
   done.creating_at = new Date().toISOString();
   await progress(done);
-  const created = await gql(`mutation ScopeDownFile($input: CreateReportInput!) {
-    createReport(input: $input) { was_successful errors { edges { node { message field } } } report { _id url } }
-  }`, { input: {
-    team_handle: draft.handle,
-    title: draft.title,
-    vulnerability_information: description,
-    impact: ref(draft.impact),
-    severity_rating: draft.severity,
-    weakness_id: dbId(draft.weakness?.id),
-    structured_scope_id: dbId(draft.asset?.id),
-    source: 'web',
-    attachment_ids: ids,
-  } });
-  failOn(created?.createReport, 'file the report');
-  const reportId = created.createReport.report?._id;
+  const rating = draft.severity ? { type: 'manual', rating: draft.severity, calculation_method: 'manual' } : null;
+  const out = await runInPlatform(ORIGIN, pageRequest, [{
+    path: `/${encodeURIComponent(draft.handle)}/reports`,
+    method: 'POST',
+    csrf: true,
+    csrfFrom: '/hacktivity/overview',
+    form: formBody({
+      tracer: crypto.randomUUID(),
+      report: {
+        title: draft.title,
+        vulnerability_information: description,
+        impact: ref(draft.impact),
+        weakness_id: dbId(draft.weakness?.id),
+        structured_scope_id: dbId(draft.asset?.id),
+        attachment_ids: ids,
+        ignore_triggers: false,
+        severity: rating,
+      },
+    }),
+  }], { once: true });
+  const refused = refusal(out);
+  if (refused) throw new RunnerError('platform', refused);
+  // The answer is where the form goes next: the new report.
+  const next = typeof out.body?.redirect === 'string' ? out.body.redirect : '';
+  let reportId = next.match(/(?:\/reports\/|report_ids?(?:\[\]|%5B%5D)?=)(\d+)/i)?.[1] || null;
+  if (!reportId) {
+    const hit = await findFiled(draft, new Date(Date.parse(done.creating_at) - 60_000).toISOString()).catch(() => null);
+    reportId = hit?.id || null;
+    if (!reportId && !next) throw new RunnerError('platform', 'HackerOne did not confirm the report. Check your reports on HackerOne before you retry.');
+  }
   done.report_id = reportId;
   await progress(done);
   forget('h1:reports');
   return { report_id: reportId, url: reportId ? `${H1}/reports/${reportId}` : null };
+}
+
+// Why HackerOne did not file the report, or null when it did.
+function refusal(out) {
+  if (out?.error) return `HackerOne could not be reached: ${out.error.message}`;
+  if (out.status >= 200 && out.status < 300) return null;
+  if (out.status === 429) return 'HackerOne is rate limiting this account. Wait a minute and try again.';
+  const body = out.body && typeof out.body === 'object' ? out.body : null;
+  if (body?.ban_details) return 'HackerOne says this account is banned from this program.';
+  // `base` holds the questions a program asks before it takes a report.
+  if (body?.base) return `HackerOne asks you to confirm first: ${[].concat(body.base).join(' ')} Use Open HackerOne form to answer and submit.`;
+  const messages = [];
+  const collect = (value, field) => {
+    if (typeof value === 'string') messages.push(field && field !== 'errors' && field !== 'error' ? `${field}: ${value}` : value);
+    else if (Array.isArray(value)) for (const v of value) collect(v, field);
+    else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) collect(v, k);
+  };
+  collect(body);
+  return `HackerOne would not file the report (HTTP ${out.status}): ${messages.join('; ').slice(0, 500) || 'no reason given'}.`;
 }
 
 // Fills HackerOne's own report form in the hunter's tab (page.js has the in-page half): asset,
@@ -360,8 +432,7 @@ export function formUrl(handle) {
 }
 
 // What a report to this program needs, and how it can be filed. Required custom fields
-// only exist in HackerOne's own form (createReport has no input for them), so such programs
-// are reviewed in ScopeDown and finished there.
+// are filled in HackerOne's own form, so such programs are reviewed in ScopeDown and finished there.
 export async function requirements(handle) {
   return cached(`h1:req:${handle}`, 5 * 60_000, async () => {
     const data = await gql(`query ScopeDownRequirements($handle: String!) {
@@ -446,10 +517,4 @@ export function formFields(draft) {
     ['Impact', draft.impact],
     ...(draft.custom_fields || []).map((c) => [c.label, String(c.value)]),
   ].filter(([, v]) => v != null && v !== '');
-}
-
-function failOn(payload, action) {
-  const messages = payload?.errors?.edges?.map((e) => [e.node.field, e.node.message].filter(Boolean).join(': ')).filter(Boolean) || [];
-  if (payload?.was_successful && !messages.length) return;
-  throw new RunnerError('platform', `HackerOne would not ${action}: ${messages.join('; ') || 'no reason given'}.`);
 }

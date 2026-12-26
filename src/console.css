@@ -122,6 +122,7 @@ textarea.input.edit-title { font: 400 20px/28px var(--sans); letter-spacing: -0.
 .history li:last-child { border-bottom: 0; }
 .history time { color: var(--muted); font: 400 12px/20px var(--mono); }
 .history .by { color: var(--muted); }
+.url-note { display: block; color: var(--muted); }
 
 /* ---------------------------------------------------------------- activity */
 

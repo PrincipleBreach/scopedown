@@ -82,20 +82,29 @@ async function inject(tabId, func, args) {
   return res?.result;
 }
 
-// Runs func(...args) in a working tab on `origin` (for example https://hackerone.com) and
-// returns its result. Calls to one origin are queued and spaced out.
 // A tab whose page cannot run requests (an error page). pageRequest says so with an error code,
 // program fetches with a reason.
 const badTab = (out) => out?.error?.code === 'bad_tab' || out?.reason === 'bad_tab';
 
-export async function runInPlatform(origin, func, args = []) {
+// Runs func(...args) in a working tab on `origin` (for example https://hackerone.com) and
+// returns its result. Calls to one origin are queued and spaced out.
+// `once` is for a request that must not be sent twice, such as filing a report: each tab is tried
+// with an empty function first, and a tab lost while func ran is an error, not a second run.
+export async function runInPlatform(origin, func, args = [], { once = false } = {}) {
   if (!/^https:\/\/[\w.-]+$/.test(origin)) throw new RunnerError('bad_platform', `Not a platform origin: ${origin}.`);
   const granted = await ext.permissions.contains({ origins: [`${origin}/*`] });
   if (!granted) throw new RunnerError('no_permission', `ScopeDown does not have access to ${origin}. Turn Agent access off and on again in the popup to grant it.`);
 
   return schedule(origin, async () => {
     touchWorkers();
+    const lost = (e) => new RunnerError('platform', `The ${origin} tab closed or moved on while ScopeDown was sending: ${e.message} It may have gone through.`);
     for (const tab of await candidateTabs(origin)) {
+      if (once) {
+        try { await inject(tab.id, () => true, []); } catch { continue; }
+        const out = await inject(tab.id, func, args).catch((e) => { throw lost(e); });
+        if (badTab(out)) continue;
+        return out;
+      }
       try {
         const out = await inject(tab.id, func, args);
         if (badTab(out)) continue;
@@ -107,8 +116,10 @@ export async function runInPlatform(origin, func, args = []) {
     const id = await openWorker(origin);
     let out;
     try {
-      out = await inject(id, func, args);
-    } catch {
+      if (once) await inject(id, () => true, []);
+      out = await inject(id, func, args).catch((e) => { throw once ? lost(e) : e; });
+    } catch (e) {
+      if (e instanceof RunnerError) throw e;
       // The page replaced itself while the function ran (a redirect or a challenge page).
       await new Promise((r) => setTimeout(r, 500));
       await loaded(id);

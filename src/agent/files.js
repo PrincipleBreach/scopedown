@@ -7,7 +7,7 @@ import { tx } from './db.js';
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const MAX_FILES = 10;
 export const CHUNK_BYTES = 512 * 1024; // raw bytes per bridge message; base64 stays under 1 MB
-const ALLOWED = /\.(png|jpe?g|gif|webp|mp4|mov|webm|txt|log|md|json|har|xml|html?|pdf|csv|zip)$/i;
+// Types the console can preview, and the ones platforms show inline. Anything else is plain bytes.
 const TYPES = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
   mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', txt: 'text/plain', log: 'text/plain',
@@ -19,11 +19,11 @@ export const saveFile = (file) => tx('files', 'readwrite', (s) => s.put(file));
 export const loadFile = (id) => tx('files', 'readonly', (s) => s.get(id));
 export const deleteFile = (id) => tx('files', 'readwrite', (s) => s.delete(id));
 
+// The file keeps the name the agent gave it, whatever its type. Only a path in front of it and
+// control characters are dropped.
 export function checkName(name) {
-  const clean = String(name || '').split(/[\\/]/).pop().replace(/[^\w.@+-]+/g, '_').slice(0, 120);
-  if (!clean || !ALLOWED.test(clean)) {
-    throw new RunnerError('bad_file', `${name} is not an allowed evidence type. Use images, video, text, logs, HAR, JSON, PDF, CSV or ZIP.`);
-  }
+  const clean = String(name || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!clean || clean.length > 255) throw new RunnerError('bad_file', 'A file needs a name of 1 to 255 characters.');
   return clean;
 }
 

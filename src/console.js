@@ -260,7 +260,7 @@ function sheet(d, editable) {
       row(getAdapter(d.platform)?.weaknessLabel || 'Weakness', d.weakness ? h('span', {}, d.weakness.name, d.weakness.priority ? h('span', { class: 'muted mono', text: `  P${d.weakness.priority}` }) : null) : unset.cloneNode(true)),
       row('Severity', severity(d.severity)),
       row('CVSS', d.cvss_vector ? h('span', { class: 'mono', text: d.cvss_vector }) : null),
-      row('URL', d.url ? h('span', { class: 'mono', text: d.url }) : null),
+      row('URL', d.url ? h('span', {}, h('span', { class: 'mono', text: d.url }), d.url_note ? h('span', { class: 'url-note', text: d.url_note }) : null) : null),
       row('Request', d.http_request ? h('pre', { text: d.http_request }) : null),
       (d.custom_fields || []).map((cf) => row(cf.label, cf.value === true ? 'Yes' : cf.value === false ? 'No' : String(cf.value))),
       row('Agent', h('span', {}, d.source, h('span', { class: 'muted', text: ` · ${when(d.created_at)}` }))),

@@ -67,7 +67,8 @@ export async function updateDraft(id, params, by) {
     if (params[k] === undefined) continue;
     merged[k] = k === 'custom_fields' ? { ...merged.custom_fields, ...params.custom_fields } : params[k];
   }
-  const fields = await validate(draft.platform, draft.handle, merged);
+  // An unchanged weakness was resolved when it was set; looking it up again could only fail.
+  const fields = await validate(draft.platform, draft.handle, merged, { weakness: params.weakness === undefined ? draft.weakness : undefined });
   const now = new Date().toISOString();
   const next = {
     ...draft,
@@ -101,7 +102,7 @@ export async function submitDraft(id, { by, reviewed }) {
   await updateBadge();
   try {
     const out = await adapter.agent.file(await getDraft(id), { files: await filesFor(draft), progress: (filing) => remember(id, filing) });
-    return await putDraft({ ...step(await getDraft(id), 'submitted', by), report: { id: out.report_id, url: out.url } });
+    return await putDraft({ ...step(await getDraft(id), 'submitted', by), error: null, report: { id: out.report_id, url: out.url } });
   } catch (e) {
     return await putDraft({ ...step(await getDraft(id), 'failed', by), error: e.message });
   } finally {
@@ -283,7 +284,7 @@ async function reconcile(draft) {
   try {
     const hit = await adapterFor(draft.platform).agent.findFiled(draft, draft.handed_off_at);
     if (!hit) return draft;
-    return await putDraft({ ...step(draft, 'submitted', 'user'), report: hit });
+    return await putDraft({ ...step(draft, 'submitted', 'user'), error: null, report: hit });
   } catch {
     return draft;
   }
@@ -291,12 +292,12 @@ async function reconcile(draft) {
 
 // Checks a draft against the program's live report requirements (see the adapters'
 // requirements()), and returns the normalized fields to store.
-async function validate(platform, handle, p) {
+async function validate(platform, handle, p, kept = {}) {
   const adapter = adapterFor(platform);
   const [req, prog] = await Promise.all([adapter.agent.requirements(handle), adapter.agent.program(handle)]);
   if (!req.can_submit) throw new RunnerError('closed', req.blocked_reason || `${prog.name} is not accepting submissions from this account.`);
 
-  const weakness = p.weakness ? await adapter.agent.resolveWeakness(handle, p.weakness) : null;
+  const weakness = kept.weakness ?? (p.weakness ? await adapter.agent.resolveWeakness(handle, p.weakness) : null);
   if (!weakness && req.fields.weakness?.required) {
     throw new RunnerError('weakness_required', `${prog.name} requires a ${adapter.weaknessLabel}. Find one with get_weaknesses.`);
   }
@@ -305,11 +306,13 @@ async function validate(platform, handle, p) {
   const custom = customFields(req.custom_fields || [], p.custom_fields);
   const direct = req.filing === 'direct' && Boolean(adapter.agent.file) && custom.length === 0;
   const url = p.url ? webUrl(p.url) : null;
+  // The asset decides scope. A URL can sit on a host the program does not list (a tenant's own
+  // subdomain, a shared API), so that is a note for the agent and the hunter, not a refusal.
+  let urlNote = null;
   if (url && prog.scopes.some((s) => s.inScope)) {
     const verdict = checkScope(prog.scopes, url);
-    if (verdict.verdict !== 'in_scope') {
-      throw new RunnerError('not_in_scope', `url ${url} is ${verdict.verdict === 'out_of_scope' ? `out of scope (${verdict.asset})` : 'not covered by any in-scope asset'}. Use the URL where the issue occurs on the in-scope asset.`);
-    }
+    if (verdict.verdict === 'out_of_scope') urlNote = `The program lists this URL as out of scope (${verdict.asset}).`;
+    else if (verdict.verdict !== 'in_scope') urlNote = 'No in-scope asset covers this URL.';
   }
 
   return {
@@ -320,6 +323,7 @@ async function validate(platform, handle, p) {
     severity,
     cvss_vector: p.cvss_vector ? text(p.cvss_vector, 'cvss_vector', 10, 200) : null,
     url,
+    url_note: urlNote,
     http_request: p.http_request ? text(p.http_request, 'http_request', 10, 30_000) : null,
     description: text(p.description, 'description', 80, 60_000),
     impact: text(p.impact, 'impact', 20, 10_000),
@@ -476,10 +480,11 @@ export function publicDraft(d) {
     custom_fields: d.custom_fields?.length ? Object.fromEntries(d.custom_fields.map((c) => [c.label, c.value])) : undefined,
     created_at: d.created_at,
     updated_at: d.updated_at,
+    url_note: d.url_note || undefined,
     review_note: d.review_note || undefined,
     attachments: (d.attachments || []).map((a) => ({ id: a.id, name: a.name, size: a.size, type: a.type })),
     report: d.report || undefined,
-    error: d.error || undefined,
+    error: (d.status === 'failed' && d.error) || undefined,
     form_prefill: d.prefill ? { filled: d.prefill.filled, missed: d.prefill.missed, error: d.prefill.error } : undefined,
     next,
   };

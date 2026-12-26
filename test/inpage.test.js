@@ -62,6 +62,21 @@ test('pageRequest replaces a stale token once and retries', async () => {
   assert.equal(out.body.data.me.username, 'hunter');
 });
 
+test('a stale token in the page\'s own meta tag is replaced too, and a form body goes out as one', async () => {
+  signedInTab({ meta: 'tok-from-an-old-session' });
+  const page = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === 'POST') sent.push([init.headers['Content-Type'], init.headers['X-Requested-With'], init.body]);
+    return page(url, init);
+  };
+  const out = await pageRequest({ path: '/security/reports', method: 'POST', form: 'report%5Btitle%5D=x', csrf: true });
+  assert.equal(out.status, 200);
+  assert.equal(shellLoads, 1);
+  assert.deepEqual(sent.at(-1), ['application/x-www-form-urlencoded; charset=UTF-8', 'XMLHttpRequest', 'report%5Btitle%5D=x']);
+  assert.equal(sent.length, 2);
+});
+
 test('a Bugcrowd engagement that does not exist is not_found, not a platform error', async () => {
   globalThis.location = { origin: 'https://bugcrowd.com', pathname: '/robots.txt' };
   globalThis.fetch = async () => new Response('Not Found', { status: 404, headers: { 'content-type': 'text/html' } });

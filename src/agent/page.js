@@ -27,21 +27,30 @@ export async function pageRequest(req) {
         const send = () => {
           const headers = { Accept: r.accept || 'application/json' };
           if (r.json !== undefined) headers['Content-Type'] = 'application/json';
+          if (r.form !== undefined) {
+            headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+            headers['X-Requested-With'] = 'XMLHttpRequest';
+          }
           if (r.csrf && csrf) headers['X-CSRF-Token'] = csrf;
           return fetch(r.path, {
             method: r.method || 'GET',
             credentials: 'include',
             headers,
-            body: r.json !== undefined ? JSON.stringify(r.json) : undefined,
+            body: r.json !== undefined ? JSON.stringify(r.json) : r.form,
           });
         };
+        const used = csrf;
         let res = await send();
-        // A token cached from an older session (signed out and in again): replace it and try once more.
+        // A token from an older session (signed out and in again, or a tab left open since): replace it
+        // and try once more.
         // A 403 means the request was refused, so sending it again cannot repeat its effect.
-        if (res.status === 403 && r.csrf && !meta) {
+        if (res.status === 403 && r.csrf) {
           reloading ??= loadCsrf();
-          csrf = await reloading;
-          res = await send();
+          const fresh = await reloading;
+          if (fresh && fresh !== used) {
+            csrf = fresh;
+            res = await send();
+          }
         }
         const type = res.headers.get('content-type') || '';
         const body = type.includes('json') ? await res.json() : await res.text();

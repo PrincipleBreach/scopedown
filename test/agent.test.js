@@ -57,17 +57,21 @@ function answerGraphql(query, variables) {
     return { me: { teams_that_i_can_submit_reports_to: h1Page(teams, variables.first, variables.after) } };
   }
   if (/ScopeDownHacktivity/.test(query)) return structuredClone(hacktivity);
-  if (/createReport\(input/.test(query)) {
-    lastFiled = variables.input;
-    if (refuseCreate) return { createReport: { was_successful: false, errors: { edges: [{ node: { field: 'severity_rating', message: 'is invalid' } }] }, report: null } };
-    filedTitles.push({ title: variables.input.title, at: new Date().toISOString() });
-    return { createReport: { was_successful: true, errors: { edges: [] }, report: { _id: '4242', url: 'https://hackerone.com/reports/4242' } } };
-  }
+  // What HackerOne answers a hunter who calls createReport, on every program.
+  if (/createReport\(input/.test(query)) return { createReport: { was_successful: false, errors: { edges: [{ node: { field: null, message: 'Insufficient permissions' } }] }, report: null } };
   if (/ScopeDownMyReports/.test(query)) {
     if (variables.after === 'garbage') return { me: { reports: null } };
     return { me: { reports: { total_count: filedTitles.length, pageInfo: { hasNextPage: false }, nodes: filedTitles.map((f, i) => ({ _id: String(5150 + i), title: f.title, substate: 'new', created_at: f.at, url: `https://hackerone.com/reports/${5150 + i}`, team: { handle: 'security' } })) } } };
   }
-  if (/team_weaknesses/.test(query)) return { team: { team_weaknesses: { total_count: 1, nodes: [{ instruction: null, weakness: { id: Buffer.from('gid://hackerone/Weakness/60').toString('base64'), name: 'Cross-site Scripting (XSS) - Stored', external_id: 'cwe-79' } }] } } };
+  // HackerOne matches one contiguous phrase in the name or CWE id, and returns the weaknesses a
+  // program hides unless the query asks for the enabled ones.
+  if (/team_weaknesses/.test(query)) {
+    const phrase = String(variables.search || '').toLowerCase();
+    const nodes = h1Weaknesses.filter((w) => (w.state === 'enabled' || !/states: \[enabled\]/.test(query)) && `${w.name}\n${w.external_id}`.toLowerCase().includes(phrase))
+      .map(({ id, name, external_id: code }) => ({ instruction: null, weakness: { id, name, external_id: code } }));
+    return { team: { team_weaknesses: { total_count: nodes.length, nodes } } };
+  }
+  if (/ScopeDownWeakness\(/.test(query)) return { node: h1Weaknesses.find((w) => w.id === variables.id) || null };
   if (/me \{ username/.test(query)) {
     if (h1SignedOut) return { me: null };
     // h1AliasGone stands in for HackerOne dropping the field: GraphQL refuses the whole query.
@@ -96,7 +100,26 @@ function answerGraphql(query, variables) {
 
 // Bugcrowd's JSON lists, as the site serves them. Like Bugcrowd, submissions only honour filters
 // in array form (offset[]=, sort[]=, draft[]=); a bare offset= is ignored. Engagements page by 24.
-let refuseCreate = false; // HackerOne refuses createReport while set
+const weaknessId = (n) => Buffer.from(`gid://hackerone/Weakness/${n}`).toString('base64');
+const h1Weaknesses = [
+  { id: weaknessId(60), name: 'Cross-site Scripting (XSS) - Stored', external_id: 'cwe-79', state: 'enabled' },
+  { id: weaknessId(70), name: 'Code Injection', external_id: 'cwe-94', state: 'enabled' },
+  { id: weaknessId(1242), name: 'Code Injection', external_id: 'capec-242', state: 'enabled' },
+  { id: weaknessId(862), name: 'Missing Authorization', external_id: 'cwe-862', state: 'hidden' },
+];
+// The report form's POST /<handle>/reports. refuseCreate is the answer to give instead of filing.
+function h1ReportForm(form) {
+  const p = new URLSearchParams(form);
+  lastFiled = {
+    ...Object.fromEntries(['title', 'vulnerability_information', 'impact', 'weakness_id', 'structured_scope_id'].map((k) => [k, p.get(`report[${k}]`)])),
+    attachment_ids: p.getAll('report[attachment_ids][]'),
+    severity: { type: p.get('report[severity][type]'), rating: p.get('report[severity][rating]'), calculation_method: p.get('report[severity][calculation_method]') },
+  };
+  if (refuseCreate) return refuseCreate;
+  filedTitles.push({ title: lastFiled.title, at: new Date().toISOString() });
+  return { status: 200, body: { redirect: '/reports/4242' } };
+}
+let refuseCreate = null;
 let lastFiled = null;
 let httpError = null; // set to an HTTP status to make every pageRequest fail with a JSON body
 let h1AliasGone = false; // HackerOne refuses queries that ask for email_alias while set
@@ -139,6 +162,7 @@ globalThis.chrome = {
   },
   scripting: {
     async executeScript({ func, args }) {
+      if (!args.length) return [{ result: func() }]; // the runner checking that a tab takes scripts
       if (func.name === 'fetchInPage' && args.length === 1) {
         requests.push({ kind: 'bc-program', code: args[0] });
         // Every engagement reads as the Tesla brief, under its own name.
@@ -171,6 +195,10 @@ globalThis.chrome = {
         }
         if (req.path === '/reports/2.json') {
           return [{ result: { status: 200, url: `https://hackerone.com${req.path}`, body: { id: 2, vulnerability_information: 'The full write-up.', summaries: [{ category: 'team', content: 'Fixed in 2.1.' }, { category: 'researcher', content: 'SSRF via the recordings endpoint.' }, { category: 'researcher' }] } } }];
+        }
+        if (req.form !== undefined) {
+          requests.push({ kind: 'file', path: req.path, method: req.method, csrf: req.csrf });
+          return [{ result: { url: `https://hackerone.com${req.path}`, ...h1ReportForm(req.form) } }];
         }
         const query = req.json?.query || '';
         requests.push({ kind: 'request', path: req.path, query, variables: req.json?.variables });
@@ -231,7 +259,8 @@ const report = {
   description: 'Steps to reproduce: '.padEnd(120, 'x'),
   impact: 'Script runs in the triager session and can read reports.',
 };
-const mutations = () => requests.filter((r) => /^\s*mutation\b/.test(r.query));
+// Everything that could file a report: the form's POST and any GraphQL mutation.
+const mutations = () => requests.filter((r) => r.kind === 'file' || /^\s*mutation\b/.test(r.query));
 
 test('a program the platform refuses is a platform error, not a missing program', async () => {
   const refused = (await dispatch('get_program', { platform: 'hackerone', handle: 'refused' })).error;
@@ -272,19 +301,18 @@ test('out-of-scope and unlisted assets are refused before a draft exists', async
   assert.deepEqual(mutations(), []);
 });
 
-test('the review page\'s Submit files it with one createReport call carrying every field', async () => {
+test('the review page\'s Submit files it with the report form\'s own request, carrying every field', async () => {
   const list = await dispatch('list_drafts', { status: 'pending_review' });
   const id = list.result.drafts[0].draft_id;
   const done = await drafts.submitDraft(id, { by: 'user' });
   assert.equal(done.status, 'submitted');
   assert.equal(done.report.url, 'https://hackerone.com/reports/4242');
   assert.equal(mutations().length, 1);
-  const input = mutations()[0].variables.input;
-  assert.equal(input.team_handle, 'security');
-  assert.equal(input.severity_rating, 'high');
-  assert.equal(input.weakness_id, 60, 'weakness global id becomes the number createReport takes');
-  assert.equal(typeof input.structured_scope_id, 'number');
-  assert.equal(input.source, 'web');
+  assert.deepEqual([mutations()[0].method, mutations()[0].path, mutations()[0].csrf], ['POST', '/security/reports', true]);
+  assert.deepEqual(lastFiled.severity, { type: 'manual', rating: 'high', calculation_method: 'manual' });
+  assert.equal(lastFiled.weakness_id, '60', 'weakness global id becomes the number the form sends');
+  assert.match(lastFiled.structured_scope_id, /^\d+$/);
+  assert.equal(lastFiled.impact, report.impact);
 });
 
 test('auto-submit files immediately, but only for the listed program', async () => {
@@ -347,7 +375,7 @@ test('evidence is verified, stored, uploaded at submit, and referenced inline', 
   await dispatch('attach_chunk', { upload_id: damaged.result.upload_id, index: 0, data: Buffer.from('abc').toString('base64') }, null);
   const refused = await dispatch('attach_end', { upload_id: damaged.result.upload_id }, null);
   assert.equal(refused.error.code, 'bad_file', 'a SHA-256 mismatch is refused');
-  assert.equal((await dispatch('attach_begin', { draft_id: id, name: 'id_rsa', size: 3, sha256: '0'.repeat(64) }, null)).error.code, 'bad_file');
+  assert.equal((await dispatch('attach_begin', { draft_id: id, name: '', size: 3, sha256: '0'.repeat(64) }, null)).error.code, 'bad_file');
   assert.equal((await attach(id, 'poc.png', Buffer.from('again'))).error.code, 'duplicate_file');
 
   const filed = await drafts.submitDraft(id, { by: 'user' });
@@ -356,8 +384,8 @@ test('evidence is verified, stored, uploaded at submit, and referenced inline', 
   assert.deepEqual([upload.name, upload.bytes], ['poc.png', 700_000]);
   const create = mutations()[0];
   assert.ok(requests.indexOf(upload) < requests.indexOf(create), 'files go up before the report is filed');
-  assert.deepEqual(create.variables.input.attachment_ids, ['901']);
-  assert.match(create.variables.input.vulnerability_information, /See \{F901\} for the alert box/, 'inline reference becomes {F<id>}');
+  assert.deepEqual(lastFiled.attachment_ids, ['901']);
+  assert.match(lastFiled.vulnerability_information, /See \{F901\} for the alert box/, 'inline reference becomes {F<id>}');
 });
 
 test('auto-submit waits for announced files, then files everything together', async () => {
@@ -372,7 +400,7 @@ test('auto-submit waits for announced files, then files everything together', as
   await setSettings({ autoSubmit: [] });
 });
 
-test('a filing interrupted after createReport is adopted on resume, never filed twice', async () => {
+test('a filing interrupted after the report was sent is adopted on resume, never filed twice', async () => {
   requests.length = 0;
   const created = await dispatch('draft_report', { ...report, title: 'Interrupted while filing the report' }, null);
   const id = created.result.draft_id;
@@ -386,10 +414,10 @@ test('a filing interrupted after createReport is adopted on resume, never filed 
   const after = await getDraft(id);
   assert.equal(after.status, 'submitted');
   assert.match(after.report.url, /reports\/51\d\d$/, 'adopted the report the interrupted run filed');
-  assert.deepEqual(mutations(), [], 'createReport was not called again');
+  assert.deepEqual(mutations(), [], 'nothing was sent again');
 });
 
-test('an interruption before createReport resumes and files once', async () => {
+test('an interruption before the report is sent resumes and files once', async () => {
   requests.length = 0;
   const created = await dispatch('draft_report', { ...report, title: 'Interrupted before filing anything' }, null);
   const id = created.result.draft_id;
@@ -689,9 +717,9 @@ test('Submit files only the version the hunter reviewed', async () => {
 test('a retried submit uploads evidence the agent replaced, not the first upload', async () => {
   const id = (await dispatch('draft_report', { ...report, title: 'Replaced evidence reaches HackerOne on retry' }, null)).result.draft_id;
   assert.equal((await attach(id, 'poc.png', Buffer.alloc(10, 1))).ok, true);
-  refuseCreate = true;
+  refuseCreate = { status: 422, body: { title: ['is invalid'] } };
   assert.equal((await drafts.submitDraft(id, { by: 'user' })).status, 'failed');
-  refuseCreate = false;
+  refuseCreate = null;
   await dispatch('remove_attachment', { draft_id: id, attachment: 'poc.png' }, null);
   assert.equal((await attach(id, 'poc.png', Buffer.alloc(20, 2))).ok, true);
   const uploads = requests.filter((r) => r.kind === 'attach').length;
@@ -734,13 +762,68 @@ test('status lists every platform with its capabilities', async () => {
   assert.equal((await dispatch('get_program', { platform: 'yeswehack', handle: 'x' })).error.code, 'bad_request');
 });
 
-test('the affected URL must sit inside the program scope', async () => {
+test('a URL outside the listed assets is noted on the draft, not refused', async () => {
   const out = await dispatch('draft_report', { ...report, title: 'URL outside the scope of the program', url: 'https://support.hackerone.com/x' }, null);
-  assert.equal(out.error.code, 'not_in_scope');
+  assert.match(out.result.url_note, /out of scope/);
   const unlisted = await dispatch('draft_report', { ...report, title: 'URL not covered by any listed asset', url: 'https://docs.hackerone.com/x' }, null);
-  assert.equal(unlisted.error.code, 'not_in_scope');
+  assert.match(unlisted.result.url_note, /No in-scope asset covers/);
   const ok = await dispatch('draft_report', { ...report, title: 'URL inside the scope of the program', url: 'https://hackerone.com/reports/1' }, null);
   assert.equal(ok.ok, true, JSON.stringify(ok.error));
+  assert.equal(ok.result.url_note, undefined);
+});
+
+test('evidence keeps the name the agent gave it, whatever the file type', async () => {
+  const id = (await dispatch('draft_report', { ...report, title: 'Evidence of every file type is accepted' }, null)).result.draft_id;
+  const names = ['poc.py', 'exploit.sh', 'request.http', 'fix.diff', 'Makefile', 'poc run (1).ts', 'приклад.go'];
+  for (const name of names) assert.equal((await attach(id, name, Buffer.from(name))).ok, true, name);
+  const from = requests.length;
+  assert.equal((await drafts.submitDraft(id, { by: 'user' })).status, 'submitted');
+  assert.deepEqual(requests.slice(from).filter((r) => r.kind === 'attach').map((r) => r.name), names, 'HackerOne gets the same names');
+});
+
+test('a refused report says why, and is not taken for filed', async () => {
+  const id = (await dispatch('draft_report', { ...report, title: 'Reasons HackerOne gives reach the hunter' }, null)).result.draft_id;
+  const tryWith = async (answer) => {
+    refuseCreate = answer;
+    try { return await drafts.submitDraft(id, { by: 'user' }); } finally { refuseCreate = null; }
+  };
+  for (const [answer, reason] of [
+    [{ status: 422, body: { title: ['is too long'], errors: { impact: ["can't be blank"] } } }, /title: is too long; impact: can't be blank/],
+    [{ status: 422, body: { base: ['Is this a duplicate?'] } }, /asks you to confirm first: Is this a duplicate\? Use Open HackerOne form/],
+    [{ status: 403, body: '<html>Attention Required!</html>' }, /HTTP 403.*no reason given/],
+    [{ error: { code: 'page_fetch', message: 'Failed to fetch' } }, /could not be reached: Failed to fetch/],
+    [{ status: 200, body: '<html>Sign in</html>' }, /did not confirm the report/],
+  ]) {
+    const d = await tryWith(answer);
+    assert.equal(d.status, 'failed');
+    assert.match(d.error, reason);
+  }
+  assert.equal((await drafts.submitDraft(id, { by: 'user' })).status, 'submitted');
+  assert.equal((await dispatch('get_draft', { draft_id: id }, null)).result.error, undefined, 'a filed draft drops the old error');
+});
+
+test('weaknesses a program hides are not offered, and every form of a weakness resolves', async () => {
+  const found = await dispatch('get_weaknesses', { platform: 'hackerone', handle: 'security', query: 'missing authorization' });
+  assert.equal(found.result.total, 0);
+  assert.equal((await dispatch('draft_report', { ...report, weakness: 'Missing Authorization' }, null)).error.code, 'unknown_weakness');
+  for (const [given, code] of [['Code Injection', 'cwe-94'], ['Code Injection (cwe-94)', 'cwe-94'], ['Code Injection (capec-242)', 'capec-242'], [weaknessId(1242), 'capec-242'], ['Cross-site Scripting (XSS) - Stored', 'cwe-79'], ['CWE-79', 'cwe-79']]) {
+    const { getDraft } = await import('../src/agent/store.js');
+    const out = await dispatch('draft_report', { ...report, weakness: given }, null);
+    assert.equal(out.ok, true, `${given}: ${out.error?.message}`);
+    assert.equal((await getDraft(out.result.draft_id)).weakness.cwe, code, given);
+  }
+});
+
+test('a draft can be revised even when its weakness is no longer offered', async () => {
+  const id = (await dispatch('draft_report', { ...report, title: 'Weakness hidden after the draft was made' }, null)).result.draft_id;
+  h1Weaknesses[0].state = 'hidden';
+  try {
+    const out = await dispatch('update_draft', { draft_id: id, impact: 'A changed impact that is long enough.' }, null);
+    assert.equal(out.ok, true, out.error?.message);
+    assert.equal(out.result.weakness, 'Cross-site Scripting (XSS) - Stored');
+  } finally {
+    h1Weaknesses[0].state = 'enabled';
+  }
 });
 
 test('custom field patterns are read as Ruby reads them, the way HackerOne checks them', async () => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- Drafts, evidence and the scope watch keep working after the browser closes their database, for example when it clears the extension's storage. Before, every call failed with "The database connection is closing" until the extension was reloaded.
+
 ## 1.5.0
 
 HackerOne

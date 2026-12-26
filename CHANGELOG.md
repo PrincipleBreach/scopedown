@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5.0
+
+HackerOne
+- Submit files the report with the request HackerOne's own form sends (`POST /<handle>/reports`). Before, it called the `createReport` mutation, which HackerOne refuses for hunters with "Insufficient permissions" on every program.
+- A draft that is filed after a failed attempt no longer keeps the old error.
+- A refused report shows HackerOne's reasons per field, and says when the program asks a question that has to be answered in its form.
+- `get_weaknesses` and `draft_report` use only the weaknesses the program accepts. Before, they also returned the ones a program hides, which the report form does not offer, so the form was left without a weakness.
+- Weaknesses resolve by id and by the "name (cwe-id)" form that error messages list. `update_draft` no longer fails on a draft whose weakness it does not change.
+- Form fill sets the severity after the asset reloads that step. Before, it could leave severity to the hunter.
+- A request refused because the tab's token is old is sent again with a fresh token.
+
+Drafts
+- Evidence can be any file type and keeps its name. Before, scripts and `.http` files were refused, so agents renamed them to `.py.txt`.
+- A `url` outside the listed assets no longer refuses the draft. The draft carries a `url_note` for the agent and the hunter instead.
+
+## scopedown-mcp 1.5.0
+
+- Reads evidence files of any type.
+- One `get_draft` call waits at most 25 seconds, because many clients stop at 30 and lost the answer.
+- `check_scope`, `get_report_requirements` and `get_weaknesses` name their required parameters first in their descriptions.
+
 ## 1.4.0
 
 Found in a Fission run where an agent ranked 268 private HackerOne programs by reading each one.

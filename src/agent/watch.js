@@ -13,6 +13,7 @@
 // the scope of programs whose signal moved, and records dated events. A removal is only recorded
 // from a complete read: a failed request never makes an asset or a program look gone.
 
+import { database } from './db.js';
 import { ADAPTERS } from '../platforms/index.js';
 import { getSettings } from './store.js';
 import { SEVERITIES } from './assets.js';
@@ -33,35 +34,24 @@ const TRACKED = ['asset', 'type', 'location', 'group', 'in_scope', 'bounty', 'ma
 
 // --- storage -------------------------------------------------------------------------------
 
-let dbPromise = null;
-function db() {
-  dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open('scopedown-watch', 1);
-    req.onupgradeneeded = () => {
-      const d = req.result;
-      d.createObjectStore('programs', { keyPath: 'key' });
-      d.createObjectStore('events', { keyPath: 'id' });
-      d.createObjectStore('meta', { keyPath: 'key' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  return dbPromise;
-}
+const transaction = database('scopedown-watch', 1, (d) => {
+  d.createObjectStore('programs', { keyPath: 'key' });
+  d.createObjectStore('events', { keyPath: 'id' });
+  d.createObjectStore('meta', { keyPath: 'key' });
+});
 
 async function getAll(store) {
-  const d = await db();
+  const t = await transaction(store);
   return new Promise((resolve, reject) => {
-    const r = d.transaction(store).objectStore(store).getAll();
+    const r = t.objectStore(store).getAll();
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
 }
 
 async function write(store, rows, remove = []) {
-  const d = await db();
+  const t = await transaction(store, 'readwrite');
   return new Promise((resolve, reject) => {
-    const t = d.transaction(store, 'readwrite');
     const s = t.objectStore(store);
     for (const r of rows) s.put(r);
     for (const k of remove) s.delete(k);

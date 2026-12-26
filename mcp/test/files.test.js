@@ -15,7 +15,7 @@ import { readEvidence } from '../src/files.js';
 
 const CLI = new URL('../bin/scopedown-mcp.js', import.meta.url).pathname;
 
-test('evidence types and sizes are enforced; any folder is fine', () => {
+test('any file type is read under its own name; sizes are enforced', () => {
   const dir = mkdtempSync(join(tmpdir(), 'evidence-'));
   const ok = join(dir, 'poc-screenshot.png');
   writeFileSync(ok, 'png');
@@ -23,8 +23,10 @@ test('evidence types and sizes are enforced; any folder is fine', () => {
   mkdirSync(join(dir, '.cache'));
   writeFileSync(join(dir, '.cache', 'session.har'), '{}');
   assert.equal(readEvidence(join(dir, '.cache', 'session.har')).name, 'session.har');
-  writeFileSync(join(dir, 'notes.exe'), 'x');
-  assert.throws(() => readEvidence(join(dir, 'notes.exe')), /allowed evidence type/);
+  for (const name of ['poc.py', 'request.http', 'Makefile']) {
+    writeFileSync(join(dir, name), 'x');
+    assert.equal(readEvidence(join(dir, name)).name, name);
+  }
   writeFileSync(join(dir, 'empty.txt'), '');
   assert.throws(() => readEvidence(join(dir, 'empty.txt')), /1 byte to 20 MB/);
   assert.throws(() => readEvidence(join(dir, 'missing.png')), /does not exist/);

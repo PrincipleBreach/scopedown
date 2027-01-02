@@ -79,11 +79,13 @@ export function match(url) {
   return { handle };
 }
 
-export function inPageArgs({ handle }) {
-  return [handle, { team: TEAM_QUERY, scopes: SCOPES_PAGE, rows: ROWS_PAGE, stats: STATS_PAGE }];
+// account: also read the signed-in hunter's email alias, for the popup's "asks you to send" row.
+export function inPageArgs({ handle, account = false }) {
+  const queries = { team: TEAM_QUERY, scopes: SCOPES_PAGE, rows: ROWS_PAGE, stats: STATS_PAGE };
+  return account ? [handle, queries, true] : [handle, queries];
 }
 
-export async function fetchInPage(handle, queries) {
+export async function fetchInPage(handle, queries, withAccount = false) {
   try {
     // HackerOne's 404 page forbids all requests through its CSP, so answer before trying. The
     // runner then tries the user's next tab; the popup shows this message for the page it is on.
@@ -103,7 +105,7 @@ export async function fetchInPage(handle, queries) {
     let csrf = meta || globalThis[KEY] || await loadCsrf();
     const warnings = [];
 
-    const gql = async (query, variables, retried = false) => {
+    const post = async (query, variables, retried = false) => {
       const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
       if (csrf) headers['X-CSRF-Token'] = csrf;
       const res = await fetch(new URL('/graphql', location.origin), {
@@ -112,13 +114,33 @@ export async function fetchInPage(handle, queries) {
       // A token cached from an older session: replace it once.
       if (res.status === 403 && !meta && !retried) {
         csrf = await loadCsrf();
-        return gql(query, variables, true);
+        return post(query, variables, true);
       }
       if (!res.ok) throw new Error(`HackerOne API returned HTTP ${res.status}.`);
-      const body = await res.json();
+      return res.json();
+    };
+    const gql = async (query, variables) => {
+      const body = await post(query, variables);
       for (const e of body.errors || []) warnings.push(e.message);
       return body.data || {};
     };
+
+    // As agent.js account(): HackerOne names the alias itself; if the field leaves the schema,
+    // GraphQL refuses the query, so ask without it and use the documented form. Any failure only
+    // leaves the alias out, in parallel with the program read.
+    const account = withAccount
+      ? (async () => {
+        try {
+          let body = await post('{ me { username email_alias } }');
+          if ((body.errors || []).some((e) => /email_alias/.test(e?.message))) body = await post('{ me { username } }');
+          const me = body.data?.me;
+          if (!me?.username) return null;
+          return { username: me.username, email_alias: me.email_alias || `${me.username}@wearehackerone.com` };
+        } catch {
+          return null;
+        }
+      })()
+      : null;
 
     const data = await gql(queries.team, { handle });
     const team = data.team;
@@ -150,7 +172,7 @@ export async function fetchInPage(handle, queries) {
       if (!next?.nodes?.length) break;
       stats.nodes.push(...next.nodes);
     }
-    return { team, warnings };
+    return { team, warnings, ...(account ? { account: await account } : {}) };
   } catch (e) {
     return { error: String(e?.message || e) };
   }

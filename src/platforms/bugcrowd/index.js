@@ -9,6 +9,7 @@ export default {
   id: 'bugcrowd',
   label: 'Bugcrowd',
   origin: agent.ORIGIN,
+  signIn: 'https://bugcrowd.com/user/sign_in',
   weaknessLabel: 'VRT',
   program: {
     match: program.match,

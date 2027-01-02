@@ -8,6 +8,7 @@ export default {
   id: 'hackerone',
   label: 'HackerOne',
   origin: agent.ORIGIN,
+  signIn: 'https://hackerone.com/users/sign_in',
   weaknessLabel: 'Weakness',
   program: {
     match: program.match,

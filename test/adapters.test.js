@@ -14,6 +14,7 @@ for (const a of ADAPTERS) {
     assert.match(a.id, /^[a-z0-9-]{2,40}$/);
     assert.equal(typeof a.label, 'string');
     assert.match(a.origin, /^https:\/\/[\w.-]+$/);
+    assert.equal(new URL(a.signIn).origin, a.origin, 'signIn is a page on the platform');
     assert.ok(['Weakness', 'VRT'].includes(a.weaknessLabel) || typeof a.weaknessLabel === 'string');
     for (const k of ['match', 'inPageArgs', 'fetchInPage', 'normalize']) assert.equal(typeof a.program[k], 'function', `program.${k}`);
     for (const k of REQUIRED_AGENT) assert.equal(typeof a.agent[k], 'function', `agent.${k}`);

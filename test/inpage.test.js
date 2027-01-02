@@ -149,3 +149,70 @@ test('resolved reports per asset come from every page of HackerOne\'s scope sear
   assert.ok(p.scopes.every((s, i) => s.resolvedReports === 500 + i), 'each asset gets its own count, from either page');
   assert.equal(p.scopes[0].updatedAt, '2026-01-02T00:00:00.000Z');
 });
+
+// The popup asks for the hunter's alias along with the program; HackerOne names it itself.
+function h1Account({ aliasGone = false } = {}) {
+  const queries = [];
+  globalThis.fetch = async (url, init = {}) => {
+    if ((init.method || 'GET') === 'GET') return new Response(`<meta name="csrf-token" content="${TOKEN}">`, { headers: { 'content-type': 'text/html' } });
+    const { query } = JSON.parse(init.body);
+    queries.push(query);
+    if (/me \{ username email_alias/.test(query)) {
+      return aliasGone
+        ? Response.json({ errors: [{ message: "Field 'email_alias' doesn't exist on type 'User'" }] })
+        : Response.json({ data: { me: { username: 'hunter', email_alias: 'hunter@wearehackerone.com' } } });
+    }
+    if (/me \{ username/.test(query)) return Response.json({ data: { me: { username: 'hunter' } } });
+    return Response.json({ data: { team: { handle: 'security', name: 'HackerOne', structured_scopes: { nodes: [], pageInfo: { hasNextPage: false } }, bounty_table: null } } });
+  };
+  return queries;
+}
+
+test('the popup\'s program read also names the hunter\'s HackerOne alias', async () => {
+  h1Account();
+  const out = await hackerone.fetchInPage(...hackerone.inPageArgs({ handle: 'security', account: true }));
+  assert.equal(out.error, undefined, out.error);
+  assert.deepEqual(out.account, { username: 'hunter', email_alias: 'hunter@wearehackerone.com' });
+  assert.deepEqual(out.warnings, [], 'the account query adds no warnings to the program');
+});
+
+test('if HackerOne drops email_alias, the alias is the documented form', async () => {
+  const queries = h1Account({ aliasGone: true });
+  const out = await hackerone.fetchInPage(...hackerone.inPageArgs({ handle: 'security', account: true }));
+  assert.equal(out.error, undefined, out.error);
+  assert.equal(out.account.email_alias, 'hunter@wearehackerone.com');
+  assert.ok(queries.includes('{ me { username } }'), 'asked again without the field');
+});
+
+test('a program read for agents asks nothing about the account', async () => {
+  const queries = h1Account();
+  const out = await hackerone.fetchInPage(...hackerone.inPageArgs({ handle: 'security' }));
+  assert.equal(out.account, undefined);
+  assert.ok(!queries.some((q) => /\bme \{/.test(q)), queries.join('\n'));
+});
+
+function bugcrowdEngagement(profile) {
+  globalThis.location = { origin: 'https://bugcrowd.com', pathname: '/engagements/tesla' };
+  globalThis.document = { querySelectorAll: () => [{ getAttribute: () => JSON.stringify({ engagementBriefApi: { getBriefVersionDocument: '/engagements/tesla/brief_versions/v1' } }) }] };
+  globalThis.fetch = async (path) => {
+    if (String(path) === '/profile-service/v1/profile') return profile ? Response.json(profile) : new Response('', { status: 401 });
+    if (String(path).endsWith('.json')) return Response.json({ data: { brief: { name: 'Tesla' } } });
+    return new Response('<html></html>', { headers: { 'content-type': 'text/html' } });
+  };
+}
+
+test('the Bugcrowd alias is the profile username at the alias domain, and nothing else is kept', async () => {
+  bugcrowdEngagement({ username: 'hunter', email: 'private@example.com', firstName: 'Private' });
+  const out = await bugcrowd.fetchInPage(...bugcrowd.inPageArgs({ code: 'tesla', account: true }));
+  assert.equal(out.error, undefined, out.error);
+  assert.deepEqual(out.account, { username: 'hunter', email_alias: 'hunter@bugcrowdninja.com' });
+});
+
+test('a Bugcrowd username that is not a plain name, or no profile, leaves the alias out', async () => {
+  bugcrowdEngagement({ username: 'a b@evil' });
+  assert.equal((await bugcrowd.fetchInPage(...bugcrowd.inPageArgs({ code: 'tesla', account: true }))).account, null);
+  bugcrowdEngagement(null);
+  const out = await bugcrowd.fetchInPage(...bugcrowd.inPageArgs({ code: 'tesla', account: true }));
+  assert.equal(out.error, undefined, 'the program still reads');
+  assert.equal(out.account, null);
+});

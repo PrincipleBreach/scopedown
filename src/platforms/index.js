@@ -2,9 +2,12 @@
 // nothing outside src/platforms names a platform. To add one, see CONTRIBUTING.md.
 //
 // Adapter contract (checked by test/adapters.test.js):
-//   id, label, origin, weaknessLabel
+//   id, label, origin, weaknessLabel, signIn (the platform's sign-in page, offered when a read
+//            fails because the hunter is signed out)
 //   program: match(url) -> target | null, inPageArgs(target), fetchInPage(...) (runs in the
-//            platform tab, self-contained), normalize(raw, { fetchedAt }) -> program
+//            platform tab, self-contained), normalize(raw, { fetchedAt }) -> program.
+//            inPageArgs({ ...target, account: true }) also returns raw.account
+//            { username, email_alias } (or null) for the popup; agents read it through account()
 //   agent (required): account, program, listPrograms, weaknesses, resolveWeakness,
 //            requirements, myReports, findFiled, formUrl, formFields
 //   agent (optional): myReport, disclosed, file (direct filing), severityFor,
@@ -19,6 +22,10 @@ import hackerone from './hackerone/index.js';
 import bugcrowd from './bugcrowd/index.js';
 
 export const ADAPTERS = [hackerone, bugcrowd];
+
+// An email alias an account() or raw.account returned is shown (to agents, in the popup) only
+// as a plain address; anything else is dropped.
+export const PLAIN_ADDRESS = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 
 const BY_ID = new Map(ADAPTERS.map((a) => [a.id, a]));
 

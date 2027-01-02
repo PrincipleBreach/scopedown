@@ -19,12 +19,24 @@ export function match(url) {
   return { code };
 }
 
-export function inPageArgs({ code }) {
-  return [code];
+// account: also read the signed-in hunter's username, for the popup's "asks you to send" row.
+export function inPageArgs({ code, account = false }) {
+  return account ? [code, true] : [code];
 }
 
-export async function fetchInPage(code) {
+export async function fetchInPage(code, withAccount = false) {
   try {
+    // Bugcrowd's docs define the alias as username@bugcrowdninja.com; the profile names the
+    // username (and the account email and name, which are not kept). Any failure leaves it out.
+    const account = withAccount
+      ? fetch('/profile-service/v1/profile', { credentials: 'include', headers: { Accept: 'application/json' } })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((p) => {
+          const username = typeof p?.username === 'string' ? p.username : '';
+          return /^[\w.-]{1,64}$/.test(username) ? { username, email_alias: `${username}@bugcrowdninja.com` } : null;
+        })
+        .catch(() => null)
+      : null;
     const get = async (path, accept) => {
       const res = await fetch(path, { credentials: 'include', headers: { Accept: accept } });
       if (res.status === 401 || res.status === 403) {
@@ -62,7 +74,7 @@ export async function fetchInPage(code) {
     if (!url.pathname.endsWith('.json')) url.pathname += '.json';
     const brief = await (await get(url.pathname + url.search, 'application/json')).json();
     if (!brief?.data?.brief) return { error: 'Bugcrowd sent an unexpected response for the brief.' };
-    return { code, brief };
+    return { code, brief, ...(account ? { account: await account } : {}) };
   } catch (e) {
     return { error: String(e?.message || e), reason: e?.reason };
   }

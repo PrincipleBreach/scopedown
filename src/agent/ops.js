@@ -2,7 +2,7 @@
 // server's schema is a convenience, not a guarantee) and calls a platform adapter, which only
 // makes fixed requests. Nothing here names a platform: adapters come from the registry.
 
-import { ADAPTERS, getAdapter } from '../platforms/index.js';
+import { ADAPTERS, getAdapter, PLAIN_ADDRESS } from '../platforms/index.js';
 import { checkScope } from './scope.js';
 import { RunnerError } from './runner.js';
 import { createDraft, updateDraft, waitForDecision, publicDraft, draftRow, similarDrafts, addAttachment, removeAttachment, stopAutoSubmit } from './drafts.js';
@@ -74,7 +74,6 @@ const v = {
 
 // The signed-in account. Its email alias is shown to agents outside the untrusted program text,
 // so anything but a plain address is dropped.
-const PLAIN_ADDRESS = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 async function account(a) {
   const acc = await a.agent.account();
   return { ...acc, email_alias: typeof acc.email_alias === 'string' && PLAIN_ADDRESS.test(acc.email_alias) ? acc.email_alias : null };

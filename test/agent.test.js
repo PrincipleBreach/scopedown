@@ -976,3 +976,34 @@ test('get_program json carries the reward table, and HackerOne assets their reso
   assert.ok(bc.rewards.columns.every((c) => /^P[1-5]$/.test(c)));
   assert.equal(bc.rewards.rows[0].P1, `$${groups[0].rewardRangeData[1].min.toLocaleString('en-US')} to $${groups[0].rewardRangeData[1].max.toLocaleString('en-US')}`);
 });
+
+test('limits the user sets: the activity log keeps what they chose, finished drafts go after their days, other values are refused', async () => {
+  const { logActivity, putDraft, getDraft } = await import('../src/agent/store.js');
+  const { cleanPreferences } = await import('../src/agent/limits.js');
+  assert.throws(() => cleanPreferences({ activityLimit: 7 }), /activityLimit must be one of/);
+  assert.throws(() => cleanPreferences({ agentEnabled: true }), /not a preference/, 'no other setting gets through');
+  assert.throws(() => cleanPreferences({ notifyDrafts: 'yes' }));
+  assert.deepEqual(cleanPreferences({ watchMinutes: 60, notifyScope: false }), { watchMinutes: 60, notifyScope: false });
+
+  await setSettings({ activityLimit: 100 });
+  for (let i = 0; i < 120; i++) await logActivity({ op: 'limit_probe', ok: true, ms: 1 });
+  assert.equal(store.activity.length, 100);
+
+  const day = 86_400_000;
+  const at = (days) => new Date(Date.now() - days * day).toISOString();
+  const base = { platform: 'hackerone', handle: 'security', title: 'Limit probe', history: [], attachments: [] };
+  await putDraft({ ...base, id: 'd_limit_old', status: 'submitted', created_at: at(40), updated_at: at(40) });
+  await putDraft({ ...base, id: 'd_limit_waiting', status: 'pending_review', created_at: at(40), updated_at: at(40) });
+  await putDraft({ ...base, id: 'd_limit_recent', status: 'rejected', created_at: at(40), updated_at: at(2) });
+  await setSettings({ draftsKeepDays: 0 });
+  assert.equal(await drafts.deleteOldFinished(), 0, 'finished drafts stay unless the user chose a limit');
+  await setSettings({ draftsKeepDays: 30 });
+  assert.equal(await drafts.deleteOldFinished(), 1);
+  assert.equal(await getDraft('d_limit_old'), null);
+  assert.ok(await getDraft('d_limit_waiting'), 'a draft waiting for review is never deleted');
+  assert.ok(await getDraft('d_limit_recent'), 'a finished draft changed within the limit stays');
+
+  await drafts.deleteDraft('d_limit_waiting');
+  await drafts.deleteDraft('d_limit_recent');
+  await setSettings({ activityLimit: 300, draftsKeepDays: 0 });
+});

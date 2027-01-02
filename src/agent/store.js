@@ -2,6 +2,7 @@
 // drafts in IndexedDB. Both survive service worker restarts.
 
 import { tx } from './db.js';
+import { LIMIT_DEFAULTS, limit } from './limits.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
 
@@ -25,6 +26,9 @@ export const DEFAULT_SETTINGS = {
   autoSubmit: [],
   // Check every program's scope on a timer and notify about new in-scope assets.
   scopeWatch: false,
+  // What the user limits and switches: activityLimit, watchMinutes, scopeKeepDays,
+  // draftsKeepDays, notifyDrafts, notifyScope (limits.js).
+  ...LIMIT_DEFAULTS,
 };
 
 export async function getSettings() {
@@ -48,13 +52,20 @@ export async function installId() {
   return id;
 }
 
-const LOG_LIMIT = 300;
-
 export function logActivity(entry) {
   return serial(async () => {
     const { activity = [] } = await ext.storage.local.get('activity');
     activity.unshift({ at: new Date().toISOString(), ...entry });
-    await ext.storage.local.set({ activity: activity.slice(0, LOG_LIMIT) });
+    await ext.storage.local.set({ activity: activity.slice(0, limit(await getSettings(), 'activityLimit')) });
+  });
+}
+
+// Drops the oldest operations past the user's limit, right after it is lowered.
+export function trimActivity() {
+  return serial(async () => {
+    const { activity = [] } = await ext.storage.local.get('activity');
+    const keep = limit(await getSettings(), 'activityLimit');
+    if (activity.length > keep) await ext.storage.local.set({ activity: activity.slice(0, keep) });
   });
 }
 

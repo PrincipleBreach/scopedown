@@ -5,10 +5,11 @@ import { build as buildMarkdown } from './render.js';
 import { getAdapter } from './platforms/index.js';
 import { connectBridge, disconnectBridge, setDispatcher } from './agent/bridge.js';
 import { createOps } from './agent/ops.js';
-import { submitDraft, handOff, rejectDraft, updateDraft, deleteDraft, updateBadge, resumeInterrupted, addAttachment, removeAttachment } from './agent/drafts.js';
+import { submitDraft, handOff, rejectDraft, updateDraft, deleteDraft, deleteOldFinished, updateBadge, resumeInterrupted, addAttachment, removeAttachment } from './agent/drafts.js';
 import { loadFile, saveFile, checkName, typeFor, sha256, toBase64, fromBase64, MAX_FILE_BYTES } from './agent/files.js';
-import { getSettings, setSettings, getDrafts, getActivity, getConnection, clearActivity, FINISHED } from './agent/store.js';
-import { sweep, sweepStatus, listEvents, resetWatch } from './agent/watch.js';
+import { getSettings, setSettings, getDrafts, getActivity, getConnection, clearActivity, trimActivity, FINISHED } from './agent/store.js';
+import { sweep, sweepStatus, listEvents, resetWatch, pruneEvents } from './agent/watch.js';
+import { limit, cleanPreferences, notifies, scopeNotify } from './agent/limits.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
 
@@ -33,10 +34,9 @@ async function build(program) {
 
 setDispatcher(createOps({ build }));
 
-// Scope watch on a timer, when the user turned it on. Every half hour it checks the platforms and
-// tells the user about new in-scope assets.
+// Scope watch on a timer, when the user turned it on. As often as the user chose, it checks the
+// platforms and tells the user about new in-scope assets.
 const WATCH_ALARM = 'scope-watch';
-const WATCH_MINUTES = 30;
 
 async function scheduleWatch() {
   if (!ext.alarms) return;
@@ -45,7 +45,17 @@ async function scheduleWatch() {
     await ext.alarms.clear(WATCH_ALARM);
     return;
   }
-  if (!(await ext.alarms.get(WATCH_ALARM))) ext.alarms.create(WATCH_ALARM, { delayInMinutes: 1, periodInMinutes: WATCH_MINUTES });
+  const every = limit(s, 'watchMinutes');
+  const alarm = await ext.alarms.get(WATCH_ALARM);
+  if (alarm?.periodInMinutes === every) return;
+  // A new period starts counting now; a first check a minute in, as when it was turned on.
+  ext.alarms.create(WATCH_ALARM, { delayInMinutes: alarm ? every : 1, periodInMinutes: every });
+}
+
+// Once a day, finished drafts past the user's limit go, with their files.
+const TIDY_ALARM = 'tidy';
+function scheduleTidy() {
+  ext.alarms?.get(TIDY_ALARM).then((a) => a || ext.alarms.create(TIDY_ALARM, { delayInMinutes: 5, periodInMinutes: 1440 }));
 }
 
 async function watchTick() {
@@ -53,10 +63,11 @@ async function watchTick() {
   if (!s.scopeWatch || !s.agentEnabled) return;
   const started = new Date().toISOString();
   await sweep({ force: true }).catch(() => {});
+  if (!s.notifyScope) return;
   // What the platforms changed recently, not the first check's look back over past weeks.
   const recent = new Date(Date.now() - 86_400_000).toISOString();
   const fresh = (await listEvents({ in_scope_only: true, kinds: ['added', 'program_added'] }))
-    .filter((e) => e.seen_at >= started && (e.dated_by === 'scopedown' || e.at >= recent) && s.platforms[e.platform] !== false);
+    .filter((e) => e.seen_at >= started && (e.dated_by === 'scopedown' || e.at >= recent) && s.platforms[e.platform] !== false && notifies(s, e));
   if (!fresh.length) return;
   try {
     if (!(await ext.permissions.contains({ permissions: ['notifications'] }))) return;
@@ -76,6 +87,7 @@ async function watchTick() {
 
 ext.alarms?.onAlarm.addListener((a) => {
   if (a.name === WATCH_ALARM) watchTick();
+  if (a.name === TIDY_ALARM) deleteOldFinished().catch(() => {});
 });
 
 // What the console's Scope page shows: every change that matches the filters except the kind,
@@ -113,7 +125,7 @@ const handlers = {
   async 'scope:list'({ filters = {} }) {
     const s = await getSettings();
     const events = (await listEvents(filters)).filter((e) => s.platforms[e.platform] !== false);
-    return { status: await sweepStatus(), watch: Boolean(s.scopeWatch), every: WATCH_MINUTES, total: events.length, events: events.slice(0, SCOPE_ROWS) };
+    return { status: await sweepStatus(), watch: Boolean(s.scopeWatch), every: limit(s, 'watchMinutes'), total: events.length, events: events.slice(0, SCOPE_ROWS) };
   },
   'scope:status': () => sweepStatus(),
   async 'scope:check'() {
@@ -124,6 +136,20 @@ const handlers = {
     await setSettings({ scopeWatch: Boolean(enabled) });
     await scheduleWatch();
     return Boolean(enabled);
+  },
+  // Limits and notification switches. Only the listed choices get through (limits.js); each
+  // takes effect at once.
+  async 'settings:preferences'({ patch }) {
+    const clean = cleanPreferences(patch);
+    const before = await getSettings();
+    // scopeNotify changes one field at a time; the others stay.
+    if (clean.scopeNotify) clean.scopeNotify = { ...scopeNotify(before), ...clean.scopeNotify };
+    const next = await setSettings(clean);
+    if ('activityLimit' in clean) await trimActivity();
+    if ('watchMinutes' in clean) await scheduleWatch();
+    if ('scopeKeepDays' in clean && clean.scopeKeepDays < limit(before, 'scopeKeepDays')) await pruneEvents();
+    if ('draftsKeepDays' in clean) await deleteOldFinished();
+    return next;
   },
   async 'scope:reset'() {
     await resetWatch();
@@ -203,5 +229,6 @@ ext.runtime.onStartup.addListener(() => connectBridge());
 ext.runtime.onInstalled.addListener(() => connectBridge());
 connectBridge();
 scheduleWatch();
+scheduleTidy();
 updateBadge();
 resumeInterrupted();

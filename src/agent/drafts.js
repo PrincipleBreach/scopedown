@@ -7,7 +7,9 @@
 import { getAdapter } from '../platforms/index.js';
 import { checkScope } from './scope.js';
 import { RunnerError } from './runner.js';
-import { getSettings, getDraft, getDrafts, putDraft, removeDraft } from './store.js';
+import { getSettings, getDraft, getDrafts, putDraft, removeDraft, FINISHED } from './store.js';
+import { limit } from './limits.js';
+import { similar } from './similar.js';
 import { loadFile, deleteFile, toBase64, MAX_FILES } from './files.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
@@ -328,6 +330,8 @@ async function validate(platform, handle, p, kept = {}) {
     description: text(p.description, 'description', 80, 60_000),
     impact: text(p.impact, 'impact', 20, 10_000),
     custom_fields: custom,
+    // What the program's form requires, so the console can say what a draft still lacks.
+    required: { asset: Boolean(req.fields.asset?.required), weakness: Boolean(req.fields.weakness?.required) },
     mode: {
       filing: direct ? 'direct' : 'platform_form',
       note: direct ? req.filing_note : custom.length && req.filing === 'direct'
@@ -507,29 +511,25 @@ export function draftRow(d) {
   };
 }
 
-const STOP = new Set(['the', 'and', 'for', 'with', 'via', 'any', 'can', 'lets', 'into', 'from', 'that', 'this', 'are', 'its', 'when', 'other', 'user', 'users']);
-const words = (s) => new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)));
-
-// Other drafts for the same program that may report the same bug: the same asset and weakness,
-// or a title sharing at least half its words. Agents read these before going on.
+// Other drafts that may report the same bug (similar.js), as agents read them.
 export function similarDrafts(draft, all, max = 5) {
-  const mine = words(draft.title);
-  return all
-    .filter((d) => d.id !== draft.id && d.platform === draft.platform && d.handle === draft.handle)
-    .filter((d) => {
-      if (draft.asset?.identifier && d.asset?.identifier === draft.asset.identifier && draft.weakness?.id && d.weakness?.id === draft.weakness.id) return true;
-      const theirs = words(d.title);
-      const shared = [...mine].filter((w) => theirs.has(w)).length;
-      return shared / Math.max(1, new Set([...mine, ...theirs]).size) >= 0.5;
-    })
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, max)
-    .map(draftRow);
+  return similar(draft, all, max).map(draftRow);
+}
+
+// Finished drafts older than the user keeps them (by their last change), deleted with their files.
+export async function deleteOldFinished(now = Date.now()) {
+  const days = limit(await getSettings(), 'draftsKeepDays');
+  if (!days) return 0;
+  const cutoff = new Date(now - days * 86_400_000).toISOString();
+  const old = Object.values(await getDrafts()).filter((d) => FINISHED.includes(d.status) && (d.updated_at || d.created_at) < cutoff);
+  for (const d of old) await deleteDraft(d.id);
+  return old.length;
 }
 
 async function announce(draft) {
   await updateBadge();
   try {
+    if (!(await getSettings()).notifyDrafts) return;
     if (!(await ext.permissions.contains({ permissions: ['notifications'] }))) return;
     await ext.notifications.create(`draft:${draft.id}`, {
       type: 'basic',
@@ -543,6 +543,8 @@ async function announce(draft) {
 
 export async function updateBadge() {
   const n = Object.values(await getDrafts()).filter((d) => d.status === 'pending_review').length;
-  await ext.action.setBadgeBackgroundColor?.({ color: '#20211f' });
+  // Red with white figures reads on light and dark toolbars alike.
+  await ext.action.setBadgeBackgroundColor?.({ color: '#dc2626' });
+  await ext.action.setBadgeTextColor?.({ color: '#ffffff' });
   await ext.action.setBadgeText({ text: n ? String(n) : '' });
 }

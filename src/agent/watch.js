@@ -16,14 +16,14 @@
 import { database } from './db.js';
 import { ADAPTERS } from '../platforms/index.js';
 import { getSettings } from './store.js';
+import { limit } from './limits.js';
 import { SEVERITIES } from './assets.js';
 
 export { CATEGORIES, SEVERITIES } from './assets.js';
 
 const DAY = 86_400_000;
 export const BACKFILL_DAYS = 30; // the first sweep dates what the platforms added this far back
-const KEEP_DAYS = 180;
-const MAX_EVENTS = 20_000;
+const MAX_EVENTS = 20_000; // whatever the user keeps, IndexedDB stays small
 const FRESH_MS = 10 * 60_000; // a sweep this recent answers without starting another
 const SLACK_MS = 5 * 60_000; // platform clocks and ours differ a little
 
@@ -90,7 +90,7 @@ export function sweep({ platforms = null, force = false } = {}) {
       progress[a.id].errors.push(e.message || String(e));
       progress[a.id].stage = 'failed';
     })));
-    await prune();
+    await pruneEvents();
     lastSweep = { started_at: started, finished_at: new Date().toISOString() };
     return lastSweep;
   })();
@@ -339,9 +339,10 @@ function programEvent(kind, r, seen) {
   };
 }
 
-async function prune() {
+// Drops changes older than the user keeps, and the oldest past MAX_EVENTS.
+export async function pruneEvents() {
   const all = await getAll('events');
-  const cutoff = new Date(Date.now() - KEEP_DAYS * DAY).toISOString();
+  const cutoff = new Date(Date.now() - limit(await getSettings(), 'scopeKeepDays') * DAY).toISOString();
   const sorted = all.sort((x, y) => y.seen_at.localeCompare(x.seen_at));
   const drop = sorted.filter((e, i) => i >= MAX_EVENTS || e.seen_at < cutoff).map((e) => e.id);
   if (drop.length) await write('events', [], drop);

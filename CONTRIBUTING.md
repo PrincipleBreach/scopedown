@@ -18,7 +18,7 @@ Node 22 or later, and the `zip` command for `npm run build`.
 
 ```bash
 npm install
-npm run fonts          # fetch Switzer from Fontshare (optional for development)
+npm run icons          # redraw the icon PNGs after changing icons/*.svg (needs rsvg-convert)
 npm test               # extension tests
 npm run lint           # store manifest checks and Mozilla's validator
 npm run build          # store zips in dist/

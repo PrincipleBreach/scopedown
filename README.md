@@ -1,12 +1,16 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset=".github/banner-light.svg">
-  <img alt="Principle Breach" src=".github/banner-dark.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme-black.png">
+  <img alt="Principle Breach" src=".github/readme-paper.png" width="100%">
 </picture>
 
 # ScopeDown
 
 ScopeDown turns a HackerOne or Bugcrowd program into one clean Markdown file for your AI agent, and connects your agents to the programs you can access, through your own logged-in browser. Agents read scope and policy, check targets, look for duplicates, and draft reports with evidence. You approve each report before it is filed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/demo-dark.gif">
+  <img alt="Checking api.github.com against GitHub's scope in the popup, copying the program, then reviewing an agent's draft in the console and submitting it" src=".github/demo-light.gif" width="100%">
+</picture>
 
 ## Install
 
@@ -39,13 +43,19 @@ Open a program page, click the ScopeDown icon (or press `Alt+Shift+S`), and pres
 
 The program, its platform and visibility, in-scope and out-of-scope counts, the top reward, and the values the program makes you send (a required header, a test-account email). Click a value to copy it.
 
+- **Scope check:** type a URL, host or IP to see whether the program lists it in scope, out of scope, or not at all, with the asset that decides it, its max severity and bounty eligibility.
+- **Copy options:** leave out the out-of-scope assets or the policy text, or copy the front matter only. The choice is remembered.
+- **Since last copy:** reopening a program you copied or saved before lists the in-scope assets added or removed since.
+- **Signed out:** an error from the platform that means you are not signed in offers a button to sign in.
+
 | Key | Action |
 | --- | --- |
 | `Enter` or `C` | Copy Markdown |
 | `T` | Copy in-scope domains, URLs and IP ranges, one per line |
 | `D` | Save as .md |
 | `P` | Toggle the preview |
-| `Esc` | Close |
+| `/` | Check a URL, host or IP |
+| `Esc` | Clear the check, then close |
 
 ## The Markdown
 
@@ -75,7 +85,7 @@ New scope is where nobody has looked yet. ScopeDown checks every program you can
 - **What:** assets added, removed, or changed (in scope, bounty eligibility, max severity, group, notes), new invitations and launches, and programs you lost.
 - **When:** the platform's own date where it keeps one. HackerOne dates every asset; Bugcrowd dates every version of a brief. The first check already lists what the platforms added in the last 30 days.
 - **How fast:** about 30 seconds for 750 HackerOne programs, a minute the first time. Bugcrowd allows one request a second: its first check takes about 10 minutes for 300 engagements, then public engagements are rechecked at most every 2 hours and private ones every check.
-- **Where:** the console's **Scope** page groups changes by program with filters (kind, period, platform, asset type, private or public, in scope, bounty, search) and copies new targets one per line. Agents get the same through `list_scope_changes`. Settings can check every 30 minutes and notify you about new in-scope assets.
+- **Where:** the console's **Scope** page groups changes by program with filters (kind, period, platform, asset type, private or public, in scope, bounty, search), copies new targets one per line for one program or all of them, and exports the list as CSV or Markdown. Agents get the same through `list_scope_changes`. Settings can check on a schedule (every 30 minutes to once a day) and notify you about new in-scope assets: only bounty-eligible ones, only the asset types you test, and never for programs you mute.
 
 A removal is only recorded from a complete read, so a failed request or an expired session never makes scope look gone.
 
@@ -85,7 +95,7 @@ A removal is only recorded from a complete read, so a failed request or an expir
 2. `get_report_requirements` tells it what this program needs: required fields, custom fields with their allowed values, in-scope assets, and the filing route.
 3. `get_weaknesses` finds the weakness. On Bugcrowd the agent picks the most specific VRT entry; its priority becomes the draft's severity unless the agent sets one.
 4. `draft_report` validates everything against the live program and puts the draft, with any evidence files, in the agent console. The badge counts drafts waiting.
-5. You review it, edit it if needed, and either:
+5. You review it in the console. The draft shows what the program requires and it still lacks (Submit waits until it has them), other drafts for the same program that may report the same bug, and its text as the platform shows it or as the exact Markdown sent. Drop evidence files on the draft; screenshots open in a tool to box or pixelate secrets first. Unsaved edits are kept in the browser until you save or discard them. `?` lists the keyboard shortcuts (`j`/`k` to move, `e` edit, `s` submit, `r` reject), and the list takes search, sort, and reject or delete for several drafts at once. Then you either:
    - **Submit** (HackerOne, route `direct`): ScopeDown uploads the evidence and files the report as you, and the agent sees the report URL.
    - **Open in the platform's form**: always on Bugcrowd (its form has a captcha) and for HackerOne programs with required custom fields (route `platform_form`), and available on any HackerOne draft. ScopeDown opens the form and fills it in the new tab, then you check it and submit there. The platform keeps it as your draft until you do.
      - **Bugcrowd:** title, target, VRT, URL, description with the request, and evidence files. You also tick the terms and solve the captcha.
@@ -96,7 +106,7 @@ A removal is only recorded from a complete read, so a failed request or an expir
 
 ## Privacy and permissions
 
-Nothing is sent to Principle Breach or anyone else: no analytics, no remote code, no AI calls. Requests go from your browser to the platform, with your session. Copying a program needs only `activeTab` and `scripting`; agent access asks for `nativeMessaging`, `notifications` and the two platform sites when you switch it on. `alarms` runs the scope check every 30 minutes, only if you turn that on. Details: [PRIVACY.md](PRIVACY.md). How it works and the security model: [ARCHITECTURE.md](ARCHITECTURE.md).
+Nothing is sent to Principle Breach or anyone else: no analytics, no remote code, no AI calls. Requests go from your browser to the platform, with your session. Copying a program needs only `activeTab` and `scripting`; agent access asks for `nativeMessaging`, `notifications` and the two platform sites when you switch it on. `alarms` runs the scope check on the schedule you pick, only if you turn that on, and deletes finished drafts once a day if you set a limit for them. Details: [PRIVACY.md](PRIVACY.md). How it works and the security model: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Platforms
 

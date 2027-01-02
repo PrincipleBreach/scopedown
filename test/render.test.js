@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixtures, outsideFences, section, words, parse } from './helpers.js';
 import { tidyMarkdown } from '../src/markdown.js';
+import { build } from '../src/render.js';
 
 const TOP = ['Key rules (auto-detected)', 'In scope', 'Out of scope', 'Rewards',
   'Asset notes', 'Policy', 'Program overview', 'Targets overview', 'Additional information'];
@@ -112,6 +113,32 @@ test('rule detection finds the platform test identities', () => {
   assert.match(rules('bugcrowd-tesla.json'), /bugcrowdninja/);
   assert.match(rules('bugcrowd-zendesk.json'), /bugcrowdninja/);
   assert.doesNotMatch(rules('bugcrowd-zendesk.json'), /WebCache poisoning/);
+});
+
+test('copy options: the default output is unchanged and each omit removes only its part', () => {
+  const POLICY = ['Policy', 'Program overview', 'Targets overview', 'Additional information'];
+  const headings = (md) => outsideFences(md).filter((l) => /^## /.test(l));
+  for (const { file, program, markdown } of fixtures()) {
+    assert.equal(build(program, { parse, omit: {} }).markdown, markdown, `${file}: empty omit`);
+    assert.equal(build(program, { parse, omit: { outOfScope: false, policy: false, body: false } }).markdown, markdown, `${file}: all false`);
+
+    const noOut = build(program, { parse, omit: { outOfScope: true } }).markdown;
+    assert.equal(section(noOut, 'Out of scope'), '', `${file}: out-of-scope table gone`);
+    assert.doesNotMatch(noOut, /^### .* \(out of scope\)$/m, `${file}: out-of-scope asset notes gone`);
+    assert.equal(section(noOut, 'In scope'), section(markdown, 'In scope'), `${file}: in-scope table kept`);
+    for (const t of POLICY) assert.equal(section(noOut, t), section(markdown, t), `${file}: ${t} kept`);
+
+    const noPolicy = build(program, { parse, omit: { policy: true } }).markdown;
+    for (const t of POLICY) assert.equal(section(noPolicy, t), '', `${file}: ${t} gone`);
+    assert.equal(section(noPolicy, 'In scope'), section(markdown, 'In scope'), `${file}: scope kept`);
+    assert.equal(section(noPolicy, 'Out of scope'), section(markdown, 'Out of scope'), `${file}: out of scope kept`);
+    if (POLICY.some((t) => section(markdown, t))) assert.ok(noPolicy.length < markdown.length, `${file}: shorter without policy`);
+
+    const front = build(program, { parse, omit: { body: true } }).markdown;
+    assert.match(front, /^---\n[\s\S]*\n---\n$/, `${file}: front matter only`);
+    assert.ok(markdown.startsWith(front), `${file}: same front matter`);
+    assert.deepEqual(headings(front), [], `${file}: no sections`);
+  }
 });
 
 test('Bugcrowd markdown escapes are removed from target names', () => {

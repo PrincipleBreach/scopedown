@@ -9,7 +9,9 @@
     "fixtures": "node scripts/capture-fixtures.mjs",
     "lint": "node scripts/build.mjs --check",
     "build": "node scripts/build.mjs",
-    "fonts": "node scripts/fonts.mjs"
+    "icons": "node scripts/icons.mjs",
+    "brand": "node scripts/brand.mjs",
+    "brand:check": "node scripts/brand.mjs --check"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.8",

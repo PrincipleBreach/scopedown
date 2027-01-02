@@ -10,7 +10,11 @@ export function render(p, opts) {
   return build(p, opts).markdown;
 }
 
-export function build(p, { parse }) {
+// omit leaves parts out of the Markdown only; the pieces returned for the popup stay whole.
+//   outOfScope: the out-of-scope tables, groups and asset notes
+//   policy: the program's own text sections
+//   body: everything after the front matter
+export function build(p, { parse, omit = {} }) {
   const md = (body, format, level) => {
     const text = format === 'html'
       ? htmlToMarkdown(body, { parse, baseUrl: p.url })
@@ -23,7 +27,7 @@ export function build(p, { parse }) {
   const top = topReward(p.rewards);
   const out = [];
 
-  out.push(frontMatter({
+  const front = frontMatter({
     platform: p.platform,
     program: p.name,
     handle: p.handle,
@@ -38,7 +42,8 @@ export function build(p, { parse }) {
     policy_updated: day(p.updatedAt),
     fetched_at: p.fetchedAt.replace(/:\d\d(\.\d+)?Z$/, 'Z'),
     generator: `ScopeDown ${VERSION} by Principle Breach`,
-  }));
+  });
+  out.push(front);
 
   out.push(`# ${p.name}`);
   if (p.warnings.length) {
@@ -65,12 +70,15 @@ export function build(p, { parse }) {
   ]);
   if (rules.length) {
     out.push('## Key rules (auto-detected)');
-    out.push('Quoted from the program text below, which stays authoritative.');
+    out.push(omit.policy
+      ? 'Quoted from the program text, which stays authoritative.'
+      : 'Quoted from the program text below, which stays authoritative.');
     for (const r of rules) out.push(`**${r.label}**\n\n${r.lines.map((l) => `- ${l}`).join('\n')}`);
   }
 
   const none = { true: 'None listed.', false: 'None listed. The program text may still exclude targets.' };
-  for (const [title, flag, list] of [['In scope', true, inScope], ['Out of scope', false, outScope]]) {
+  const sides = [['In scope', true, inScope], ['Out of scope', false, outScope]];
+  for (const [title, flag, list] of omit.outOfScope ? sides.slice(0, 1) : sides) {
     out.push(`## ${title} (${list.length})`);
     if (!groups.length) {
       out.push(list.length ? scopeTable(list, flag) : none[flag]);
@@ -97,22 +105,23 @@ export function build(p, { parse }) {
     if (p.rewards.notes) out.push(md(p.rewards.notes, 'markdown', 3));
   }
 
-  if (assetNotes.size) {
+  const notes = [...assetNotes.values()].filter((n) => n.inScope || !omit.outOfScope);
+  if (notes.length) {
     out.push('## Asset notes');
-    for (const n of assetNotes.values()) {
+    for (const n of notes) {
       out.push(`### ${n.scopes.map((s) => code(s.identifier)).join(', ')}${n.inScope ? '' : ' (out of scope)'}`);
       out.push(n.body);
     }
   }
 
-  for (const s of sections) {
+  for (const s of omit.policy ? [] : sections) {
     if (!s.body) continue;
     out.push(`## ${s.title}`);
     out.push(s.body);
   }
 
   return {
-    markdown: `${out.join('\n\n').replace(/\n{3,}/g, '\n\n').trim()}\n`,
+    markdown: `${(omit.body ? front : out.join('\n\n').replace(/\n{3,}/g, '\n\n')).trim()}\n`,
     rules: rules.map((r) => ({ label: r.label, short: shortRule(r), lines: r.lines })),
     targets: webTargets(inScope),
     topReward: top,

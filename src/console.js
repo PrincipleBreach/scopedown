@@ -5,17 +5,25 @@ import { h, $, ago, bytes, when } from './ui/dom.js';
 import { icon, arrow } from './ui/icons.js';
 import { renderMarkdown } from './ui/markdown.js';
 import { dialog, toast } from './ui/overlay.js';
+import { severity } from './ui/severity.js';
+import { openLightbox } from './ui/lightbox.js';
+import { redactImage } from './ui/redact.js';
 import { ADAPTERS, getAdapter, AGENT_PERMISSIONS } from './platforms/index.js';
+import { LIMITS, limit, scopeNotify } from './agent/limits.js';
+import { similar } from './agent/similar.js';
+import { CATEGORIES } from './agent/assets.js';
+import { WHATS_NEW, CHANGELOG_URL } from './whats-new.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
 const label = (id) => getAdapter(id)?.label || id;
+// Strong when the draft waits for you, red only when filing failed.
 const STATUS = {
-  pending_review: { label: 'Waiting', tone: 'waiting', stamp: 'Awaiting review' },
-  submitting: { label: 'Filing', tone: 'quiet', stamp: 'Filing' },
-  submitted: { label: 'Filed', tone: 'done', stamp: 'Filed', stampTone: 'red' },
-  rejected: { label: 'Rejected', tone: 'quiet', stamp: 'Rejected', stampTone: 'quiet' },
-  handed_off: { label: 'On platform', tone: 'quiet', stamp: 'On platform', stampTone: 'quiet' },
-  failed: { label: 'Failed', tone: 'bad', stamp: 'Not filed' },
+  pending_review: { label: 'Waiting', tone: 'strong' },
+  submitting: { label: 'Filing', tone: '' },
+  submitted: { label: 'Filed', tone: 'done' },
+  rejected: { label: 'Rejected', tone: '' },
+  handed_off: { label: 'On platform', tone: '' },
+  failed: { label: 'Failed', tone: 'bad' },
 };
 const FILTERS = {
   all: { label: 'All', test: () => true },
@@ -24,22 +32,36 @@ const FILTERS = {
   attention: { label: 'Needs attention', test: (d) => d.status === 'failed' || d.status === 'rejected' },
 };
 const CONNECTION = {
-  connected: ['Connected', 'waiting'],
-  connecting: ['Connecting', 'quiet'],
-  disconnected: ['Reconnecting', 'quiet'],
+  connected: ['Connected', 'live'],
+  connecting: ['Connecting', ''],
+  disconnected: ['Reconnecting', ''],
   host_missing: ['Bridge not installed', 'bad'],
   needs_permission: ['Needs permission', 'bad'],
-  off: ['Agents off', 'quiet'],
+  off: ['Agents off', ''],
 };
 const EDITABLE = ['pending_review', 'rejected', 'failed'];
-const PAGE = 20;
 const RANK = { critical: 0, high: 1, medium: 2, low: 3, none: 4 };
 // Waiting drafts are reviewed worst first, and the oldest first within a severity.
 const reviewOrder = (a, b) => (RANK[a.severity] ?? 5) - (RANK[b.severity] ?? 5) || a.created_at.localeCompare(b.created_at);
 
+// How the drafts list can be ordered. Waiting drafts default to worst first.
+const SORTS = {
+  recent: ['Recently changed', (a, b) => b.updated_at.localeCompare(a.updated_at)],
+  oldest: ['Oldest first', (a, b) => a.created_at.localeCompare(b.created_at)],
+  severity: ['Worst first', reviewOrder],
+  program: ['By program', (a, b) => `${a.platform}:${a.handle}`.localeCompare(`${b.platform}:${b.handle}`) || b.updated_at.localeCompare(a.updated_at)],
+};
+const TITLES = { drafts: 'Drafts', scope: 'Scope', activity: 'Activity', settings: 'Settings' };
+
 let drafts = [];
 let agent = null;
-let editing = null; // draft id with unsaved edits open
+let editing = null; // draft id with the edit form open
+let dirty = false; // the edit form holds changes that are not saved
+let showSource = false; // the draft's description and impact as Markdown source
+const selected = new Set(); // drafts ticked in the list
+let lastList = []; // draft ids in the order the list last showed them, for j and k on a draft
+const expanded = new Set(); // programs on the Scope page showing every change
+let news = null; // { from, to } after an update, until the user dismisses the note
 
 async function call(type, payload = {}) {
   const r = await ext.runtime.sendMessage({ type, ...payload });
@@ -50,25 +72,24 @@ async function call(type, payload = {}) {
 // ---------------------------------------------------------------- small pieces
 
 function status(s) {
-  const st = STATUS[s] || { label: s, tone: 'quiet' };
-  return h('span', { class: 'status', dataset: { tone: st.tone } }, st.label);
+  const st = STATUS[s] || { label: s, tone: '' };
+  return h('span', { class: 'badge', dataset: { tone: st.tone } }, st.label);
 }
 
-function stamp(s) {
-  const st = STATUS[s] || { stamp: s };
-  return h('span', { class: 'stamp', dataset: { tone: st.stampTone || '' }, text: st.stamp });
+function pageHead({ title, lede, side }) {
+  return h('header', { class: 'page-head' },
+    h('div', { class: 'page-title' }, h('h1', { text: title }), lede ? h('p', { class: 'lede', text: lede }) : null),
+    side || null);
 }
 
-function severity(level) {
-  const n = { none: 0, low: 1, medium: 2, high: 3, critical: 4 }[level] ?? 0;
-  return h('span', { class: 'sev', dataset: { level } }, h('i', { 'aria-hidden': 'true' }, [1, 2, 3, 4].map((k) => h('b', { class: k <= n ? 'on' : '' }))), level || 'none');
+// An empty place: what will be there, and how to get it.
+function empty(iconName, title, text, action) {
+  return h('div', { class: 'empty' }, icon(iconName, { size: 28 }), h('h2', { text: title }), text ? h('p', { text }) : null, action || null);
 }
 
-function pageHead({ eyebrow, title, lede, side }) {
-  return h('header', { class: 'page-head arrive' },
-    h('p', { class: 'eyebrow', text: eyebrow }),
-    h('div', { class: 'page-head-row' }, h('h1', { text: title }), side || null),
-    lede ? h('p', { class: 'lede', text: lede }) : null);
+// A segmented control of links, each with its count.
+function segments(label, items) {
+  return h('nav', { class: 'seg', 'aria-label': label }, items.map(({ text, href, current, n }) => h('a', { href, 'aria-current': String(current) }, text, n == null ? null : h('span', { class: 'n', text: String(n) }))));
 }
 
 function command(text) {
@@ -83,24 +104,25 @@ function command(text) {
 function flash(el, text) {
   const before = el.textContent;
   el.textContent = text;
-  el.closest('.row')?.classList.add('done');
+  el.closest('.item')?.classList.add('done');
   clearTimeout(el._flash);
   el._flash = setTimeout(() => {
     el.textContent = before;
-    el.closest('.row')?.classList.remove('done');
+    el.closest('.item')?.classList.remove('done');
   }, 1400);
 }
 
-function button(text, fn, { kind = 'action', go, small = false, type = 'button' } = {}) {
-  const cls = kind === 'link' ? 'link' : `action${kind === 'outline' ? ' action--outline' : kind === 'quiet' ? ' action--quiet' : ''}${small ? ' action--sm' : ' action--block'}`;
-  const b = h('button', { class: cls, type }, kind === 'link' ? h('span', { text }) : text, go ? arrow(go) : null);
+// Kinds: primary (filled), secondary (gray), plain (a word). A block button fills its column.
+const btnClass = (kind, { small = false, block = false } = {}) => ['btn', kind === 'primary' && 'btn--primary', kind === 'plain' && 'btn--plain', small && 'btn--sm', block && 'btn--block btn--split'].filter(Boolean).join(' ');
+
+function button(text, fn, { kind = 'primary', go, small = false, block = false, type = 'button' } = {}) {
+  const b = h('button', { class: btnClass(kind, { small, block }), type }, h('span', { text }), go ? arrow(go) : null);
   if (fn) b.addEventListener('click', () => busy(b, fn));
   return b;
 }
 
-function linkOut(text, href, { kind = 'action' } = {}) {
-  const cls = kind === 'link' ? 'link' : `action action--block${kind === 'outline' ? ' action--outline' : ''}`;
-  return h('a', { class: cls, href, target: '_blank', rel: 'noopener' }, kind === 'link' ? h('span', { text }) : text, arrow('out'));
+function linkOut(text, href, { kind = 'primary' } = {}) {
+  return h('a', { class: btnClass(kind, { block: true }), href, target: '_blank', rel: 'noopener' }, h('span', { text }), arrow('out'));
 }
 
 async function busy(el, fn) {
@@ -121,12 +143,19 @@ async function busy(el, fn) {
 
 async function load() {
   [drafts, agent] = await Promise.all([call('drafts:list'), call('agent:get')]);
+  for (const id of selected) if (!drafts.some((d) => d.id === id)) selected.delete(id);
   const waiting = drafts.filter((d) => d.status === 'pending_review').length;
   $('#count').hidden = !waiting;
   $('#count').textContent = String(waiting);
   $('#count').setAttribute('aria-label', `${waiting} waiting`);
+  // Filing that failed is the one thing in the sidebar shown in red.
+  const failed = drafts.filter((d) => d.status === 'failed').length;
+  $('#failed').hidden = !failed;
+  $('#failed').textContent = String(failed);
+  $('#failed').setAttribute('aria-label', `${failed} failed`);
+  $('#failed').title = `${failed} failed to file`;
   const state = agent.settings.agentEnabled ? agent.connection.state : 'off';
-  const [text, tone] = CONNECTION[state] || [state, 'quiet'];
+  const [text, tone] = CONNECTION[state] || [state, ''];
   const conn = $('#conn');
   conn.dataset.state = state;
   conn.dataset.tone = tone;
@@ -140,12 +169,25 @@ function route() {
   return { parts, params: new URLSearchParams(query) };
 }
 
-let lastPath = null;
-async function render() {
+// Changes the query of the current page without a hashchange, then draws it again.
+function setQuery(change) {
+  const { parts, params } = route();
+  for (const [k, v] of Object.entries(change)) {
+    if (v == null || v === '') params.delete(k);
+    else params.set(k, v);
+  }
+  const q = params.toString();
+  history.replaceState(null, '', `#/${parts.join('/')}${q ? `?${q}` : ''}`);
+  currentHash = location.hash;
+  return render();
+}
+
+// navigated: the user went to another page, so focus moves to its title and it is announced.
+async function render({ navigated = false } = {}) {
   await load();
   const { parts, params } = route();
-  const tab = parts[0] || 'drafts';
-  for (const a of document.querySelectorAll('.tabs a')) {
+  const tab = TITLES[parts[0]] ? parts[0] : 'drafts';
+  for (const a of document.querySelectorAll('.nav a')) {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
@@ -155,75 +197,176 @@ async function render() {
   else if (tab === 'activity') content = await activityView(params);
   else if (tab === 'settings') content = await settingsView();
   else content = draftsView(params);
-  const view = $('#view');
-  // Arrival plays on navigation only, not on the live refreshes that follow.
-  const path = location.hash;
-  if (path === lastPath) for (const el of content.querySelectorAll('.arrive')) el.classList.remove('arrive');
-  lastPath = path;
-  view.replaceChildren(content);
+  if (news && WHATS_NEW.length) content.prepend(newsNote());
+
+  // A live refresh keeps the control the user was in (a search field, a checkbox) focused.
+  const was = document.activeElement?.dataset?.keep
+    ? { key: document.activeElement.dataset.keep, start: document.activeElement.selectionStart, end: document.activeElement.selectionEnd }
+    : null;
+  $('#view').replaceChildren(content);
+  const title = content.querySelector('h1')?.textContent || TITLES[tab];
+  document.title = `${title} · ScopeDown`;
+  if (was) {
+    const el = $('#view').querySelector(`[data-keep="${CSS.escape(was.key)}"]`);
+    el?.focus();
+    if (el && was.start != null) el.setSelectionRange?.(was.start, was.end);
+  } else if (navigated) {
+    const h1 = $('#view').querySelector('h1');
+    if (h1) {
+      h1.tabIndex = -1;
+      h1.focus({ preventScroll: true });
+    }
+    $('#announce').textContent = title;
+    window.scrollTo(0, 0);
+  }
   if (tab === 'settings' && params.get('focus')) document.getElementById(params.get('focus'))?.scrollIntoView({ block: 'start' });
+}
+
+// The note an update leaves: what changed, once.
+function newsNote() {
+  const close = h('button', { class: 'btn btn--plain btn--sm', type: 'button', 'aria-label': 'Dismiss what\u2019s new' }, 'Dismiss');
+  close.addEventListener('click', async () => {
+    news = null;
+    await ext.storage.local.remove('whatsNew');
+    render();
+  });
+  return h('section', { class: 'panel news', 'aria-label': 'What\u2019s new' },
+    h('div', { class: 'news-head' }, h('h2', { text: `What\u2019s new in ScopeDown ${news.to}` }), close),
+    h('ul', {}, WHATS_NEW.map((line) => h('li', { text: line }))),
+    h('a', { class: 'link link--muted', href: CHANGELOG_URL, target: '_blank', rel: 'noopener' }, 'Everything that changed', arrow('out')));
 }
 
 // ---------------------------------------------------------------- drafts
 
+// Every word of the search must appear in the title, program, asset, agent or id.
+function matches(d, q) {
+  const hay = [d.title, d.handle, d.program?.name, label(d.platform), d.asset?.identifier, d.source, d.id].filter(Boolean).join(' ').toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
 function draftsView(params) {
+  const PAGE = limit(agent.settings, 'pageSize');
   const filter = FILTERS[params.get('filter')] ? params.get('filter') : 'all';
-  const list = drafts.filter(FILTERS[filter].test);
-  if (filter === 'waiting') list.sort(reviewOrder);
-  const page = Math.max(1, Number(params.get('page')) || 1);
+  const sort = SORTS[params.get('sort')] ? params.get('sort') : filter === 'waiting' ? 'severity' : 'recent';
+  const q = params.get('q') || '';
+  const list = drafts.filter(FILTERS[filter].test).filter((d) => !q || matches(d, q)).sort(SORTS[sort][1]);
+  lastList = list.map((d) => d.id);
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  const page = Math.min(pages, Math.max(1, Number(params.get('page')) || 1));
   const shown = list.slice((page - 1) * PAGE, page * PAGE);
   const ready = agent.settings.agentEnabled && agent.connection.state === 'connected';
-  const waiting = drafts.filter((d) => d.status === 'pending_review').length;
 
-  const head = pageHead({
-    eyebrow: waiting ? `${waiting} waiting for you` : 'Agent console',
-    title: 'Drafts',
-    lede: 'Reports your agents drafted. You decide what gets filed.',
-  });
-  const filters = h('nav', { class: 'filters', 'aria-label': 'Filter drafts' }, Object.entries(FILTERS).map(([key, f]) => h('a', {
-    href: `#/drafts?filter=${key}`,
-    'aria-current': String(key === filter),
-  }, f.label, h('span', { class: 'n', text: String(drafts.filter(f.test).length) }))));
-
+  const head = pageHead({ title: 'Drafts', lede: 'Reports your agents drafted. You decide what gets filed.' });
   if (!drafts.length) {
-    return h('div', {}, head, ready
-      ? h('div', { class: 'region-empty' }, h('div', {}, h('h2', { text: 'No drafts yet' }), h('p', { text: 'When an agent calls draft_report, the report shows up here.' })))
+    return h('div', { class: 'page' }, head, ready
+      ? h('div', { class: 'panel' }, empty('inbox', 'No drafts yet', 'When an agent calls draft_report, the report shows up here for you to review.'))
       : setupSection());
   }
+
+  const link = (change) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(change)) if (v == null) next.delete(k); else next.set(k, v);
+    if (!('page' in change)) next.delete('page');
+    return `#/drafts?${next}`;
+  };
+  const filters = segments('Filter drafts', Object.entries(FILTERS).map(([key, f]) => ({
+    text: f.label, href: link({ filter: key === 'all' ? null : key, sort: null }), current: key === filter, n: drafts.filter(f.test).length,
+  })));
+  const search = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search drafts', spellcheck: 'false', 'aria-label': 'Search drafts', 'data-keep': 'drafts-search' });
+  let typing;
+  search.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => setQuery({ q: search.value.trim() || null, page: null }), 160);
+  });
+  const sortMenu = h('select', { class: 'input sort', 'aria-label': 'Sort drafts', 'data-keep': 'drafts-sort' }, Object.entries(SORTS).map(([k, [t]]) => h('option', { value: k, selected: k === sort, text: t })));
+  sortMenu.addEventListener('change', () => setQuery({ sort: sortMenu.value, page: null }));
+  const toolbar = h('div', { class: 'toolbar' }, filters,
+    h('div', { class: 'toolbar-end' }, h('label', { class: 'search' }, icon('search', { size: 14 }), search), sortMenu));
+
   if (!list.length) {
-    return h('div', {}, head, filters, h('div', { class: 'region-empty', style: 'margin-top:16px' },
-      h('div', {}, h('h2', { text: `Nothing in ${FILTERS[filter].label.toLowerCase()}` })),
-      h('a', { class: 'link', href: '#/drafts' }, h('span', { text: 'All drafts' }), arrow('next'))));
+    return h('div', { class: 'page' }, head, toolbar, h('div', { class: 'panel' }, q
+      ? empty('search', `No drafts match \u201c${q}\u201d`, 'Search looks at titles, programs, assets, agents and ids.', h('button', { class: 'btn', type: 'button', onClick: () => setQuery({ q: null }) }, 'Clear search'))
+      : empty('inbox', `Nothing in ${FILTERS[filter].label.toLowerCase()}`, null, h('a', { class: 'btn', href: '#/drafts' }, 'Show all drafts'))));
   }
 
-  const rows = h('ul', { class: 'rows drafts', style: 'margin-top:16px' }, shown.map((d) => h('li', {}, h('a', { class: 'row', href: `#/drafts/${d.id}` },
-    h('div', { class: 'key' }, status(d.status), h('span', { class: 'where', text: `${label(d.platform)} · ${d.handle}` })),
-    h('div', { class: 'row-title' }, h('strong', { text: d.title }), h('span', { text: [d.asset?.identifier, d.source].filter(Boolean).join(' · ') })),
-    h('span', { class: 'hide-sm' }, severity(d.severity)),
-    h('span', { class: 'when hide-sm', title: when(d.updated_at), text: ago(d.updated_at) }),
-    arrow('next'),
-  ))));
-  const pages = Math.ceil(list.length / PAGE);
-  const link = (p) => `#/drafts?filter=${filter}&page=${p}`;
+  const rows = h('ul', { class: 'panel list drafts' }, listHead(shown), shown.map((d) => h('li', { class: 'draft-li', dataset: { selected: String(selected.has(d.id)) } },
+    h('input', { type: 'checkbox', class: 'check', checked: selected.has(d.id), 'aria-label': `Select \u201c${d.title}\u201d`, 'data-keep': `check:${d.id}`, onChange: (e) => { if (e.target.checked) selected.add(d.id); else selected.delete(d.id); render(); } }),
+    h('a', { class: 'item draft', href: `#/drafts/${d.id}`, 'data-id': d.id, 'data-keep': `row:${d.id}` },
+      h('div', { class: 'item-main' },
+        h('span', { class: 'item-title draft-title', text: d.title }),
+        h('span', { class: 'item-sub' }, `${label(d.platform)} · `, h('span', { class: 'mono', text: d.handle }), [d.asset?.identifier, d.source].filter(Boolean).map((x) => ` · ${x}`).join(''))),
+      h('span', { class: 'draft-sev' }, severity(d.severity)),
+      h('span', { class: 'draft-status' }, status(d.status)),
+      h('time', { class: 'draft-when', datetime: d.updated_at, title: when(d.updated_at), text: ago(d.updated_at) }),
+      icon('chevron', { size: 14 }),
+    ))));
   const pager = pages > 1 ? h('div', { class: 'pager' },
-    h('span', { text: `${(page - 1) * PAGE + 1} to ${Math.min(page * PAGE, list.length)} of ${list.length}` }),
+    h('span', { text: `${(page - 1) * PAGE + 1}–${Math.min(page * PAGE, list.length)} of ${list.length}` }),
     h('nav', { 'aria-label': 'Pages' },
-      h('a', { class: 'link', href: link(page - 1), 'aria-disabled': String(page <= 1), hidden: page <= 1 }, arrow('back'), h('span', { text: filter === 'waiting' ? 'Previous' : 'Newer' })),
-      h('a', { class: 'link', href: link(page + 1), hidden: page >= pages }, h('span', { text: filter === 'waiting' ? 'Next' : 'Older' }), arrow('next')))) : null;
-  return h('div', {}, head, filters, rows, pager);
+      h('a', { class: 'btn btn--sm', href: link({ page: String(page - 1) }), hidden: page <= 1 }, arrow('back'), h('span', { text: 'Previous' })),
+      h('a', { class: 'btn btn--sm', href: link({ page: String(page + 1) }), hidden: page >= pages }, h('span', { text: 'Next' }), arrow('next')))) : null;
+  return h('div', { class: 'page' }, head, toolbar, rows, pager);
+}
+
+// The row over the list: select the page, and act on what is ticked.
+function listHead(shown) {
+  const picked = drafts.filter((d) => selected.has(d.id));
+  const all = shown.length > 0 && shown.every((d) => selected.has(d.id));
+  const box = h('input', { type: 'checkbox', class: 'check', checked: all, 'aria-label': 'Select every draft on this page', 'data-keep': 'check:all' });
+  box.indeterminate = !all && shown.some((d) => selected.has(d.id));
+  box.addEventListener('change', () => {
+    for (const d of shown) if (box.checked) selected.add(d.id); else selected.delete(d.id);
+    render();
+  });
+  if (!picked.length) {
+    return h('li', { class: 'list-head' }, box, h('span', { class: 'muted', text: 'Select drafts to reject or delete several at once. Keys: j and k move, x selects, ? lists the rest.' }));
+  }
+  const rejectable = picked.filter((d) => ['pending_review', 'failed'].includes(d.status));
+  const deletable = picked.filter((d) => d.status !== 'submitting');
+  const reject = rejectable.length ? button(`Reject ${rejectable.length}`, () => rejectMany(rejectable), { kind: 'secondary', small: true }) : null;
+  const del = deletable.length ? h('button', { class: 'btn btn--sm btn--danger', type: 'button' }, `Delete ${deletable.length}`) : null;
+  del?.addEventListener('click', () => busy(del, () => deleteMany(deletable)));
+  const clear = h('button', { class: 'btn btn--plain btn--sm', type: 'button' }, 'Clear');
+  clear.addEventListener('click', () => { selected.clear(); render(); });
+  return h('li', { class: 'list-head list-head--bulk' }, box, h('strong', { text: `${picked.length} selected` }), h('span', { class: 'bulk-actions' }, reject, del, clear));
+}
+
+async function rejectMany(list) {
+  const r = await dialog({ title: `Reject ${list.length} draft${list.length === 1 ? '' : 's'}?`, body: 'Each agent reads your note through get_draft and can revise its draft.', confirm: 'Reject', fields: [{ name: 'note', label: 'Note for the agents', multiline: true, placeholder: 'What has to change before these can be filed?' }] });
+  if (r.action !== 'confirm') return;
+  for (const d of list) await call('draft:reject', { id: d.id, note: r.note });
+  for (const d of list) selected.delete(d.id);
+  toast(`Rejected ${list.length} draft${list.length === 1 ? '' : 's'}. The agents can revise them.`);
+  await render();
+}
+
+async function deleteMany(list) {
+  const r = await dialog({ title: `Delete ${list.length} draft${list.length === 1 ? '' : 's'}?`, body: 'They are removed from ScopeDown with their files. Nothing on the platforms changes.', confirm: `Delete ${list.length}`, tone: 'danger' });
+  if (r.action !== 'confirm') return;
+  for (const d of list) await call('draft:delete', { id: d.id });
+  for (const d of list) selected.delete(d.id);
+  toast(`Deleted ${list.length} draft${list.length === 1 ? '' : 's'}.`);
+  await render();
 }
 
 async function draftView(id) {
   const d = drafts.find((x) => x.id === id);
   const back = h('a', { class: 'link link--muted back', href: '#/drafts' }, arrow('back'), h('span', { text: 'Drafts' }));
   if (!d) {
-    return h('div', {}, back, h('div', { class: 'region-empty' }, h('div', {}, h('h2', { text: 'Draft not found' }), h('p', { text: 'It may have been deleted.' }))));
+    return h('div', { class: 'page' }, back, h('div', { class: 'panel' }, empty('file', 'Draft not found', 'It may have been deleted.')));
   }
   const editable = EDITABLE.includes(d.status);
-  return h('div', {}, back,
-    h('div', { class: 'detail arrive' },
-      h('div', { class: 'sheet-wrap' }, h('div', { class: 'sheet-stack', 'aria-hidden': 'true' }), sheet(d, editable)),
-      rail(d, editable)));
+  // Opened from a link rather than the list: step through every draft, newest first.
+  if (!lastList.includes(d.id)) lastList = [...drafts].sort(SORTS.recent[1]).map((x) => x.id);
+  const at = lastList.indexOf(d.id);
+  const step = (to, dir) => (to ? h('a', { class: 'btn btn--plain btn--sm', href: `#/drafts/${to}`, title: dir === 'next' ? 'Next draft (j)' : 'Previous draft (k)' }, dir === 'next' ? 'Next' : 'Previous') : null);
+  const nav = at >= 0 && lastList.length > 1
+    ? h('span', { class: 'draft-nav' }, h('span', { class: 'muted', text: `${at + 1} of ${lastList.length}` }), step(lastList[at - 1], 'prev'), step(lastList[at + 1], 'next'))
+    : null;
+  const page = h('div', { class: 'page page--wide draft-page' }, h('div', { class: 'draft-bar' }, back, nav),
+    h('div', { class: 'detail' }, sheet(d, editable), rail(d, editable)));
+  if (editable) dropTarget(page, d);
+  return page;
 }
 
 // A program called like its platform ("HackerOne" on HackerOne) reads better by handle.
@@ -242,22 +385,43 @@ function attachmentChip(d) {
   };
 }
 
-// The draft as a report sheet. Edit mode keeps the sheet and puts fields in place.
+// A field the program requires and the draft lacks is red; one it may leave out is only "Not set".
+// Drafts from before 1.6 do not record what was required, so they read as optional.
+function unsetField(d, key) {
+  return d.required?.[key] ? h('span', { class: 'blank', text: 'Missing' }) : h('span', { class: 'muted', text: 'Not set' });
+}
+
+// The draft as the report it will be. Edit mode keeps the page and puts fields in place.
 function sheet(d, editable) {
-  const head = h('header', { class: 'sheet-head' },
-    h('span', { class: 'label', text: `${label(d.platform)} · ${programLabel(d)} · ${d.id}` }),
-    stamp(d.status));
-  if (editing === d.id && editable) return h('article', { class: 'sheet', 'aria-label': 'Edit draft' }, head, editForm(d));
+  const view = h('div', { class: 'seg seg--sm', role: 'group', 'aria-label': 'Show the text as' },
+    ...[['Preview', false], ['Markdown', true]].map(([t, source]) => {
+      const b = h('button', { type: 'button', 'aria-pressed': String(showSource === source), title: source ? 'The text exactly as it is sent' : 'The text as the platform shows it' }, t);
+      b.addEventListener('click', () => { showSource = source; render(); });
+      return b;
+    }));
+  const head = h('header', { class: 'doc-head' },
+    h('span', { class: 'doc-where' }, `${label(d.platform)} · ${programLabel(d)} · `, h('span', { class: 'mono', text: d.id })),
+    h('span', { class: 'doc-head-end' }, editing === d.id ? null : view, status(d.status)));
+  if (editing === d.id && editable) return h('article', { class: 'panel doc', 'aria-label': 'Edit draft' }, head, editForm(d));
 
   const row = (k, v) => (v ? [h('dt', { text: k }), h('dd', {}, v)] : []);
-  const unset = h('span', { class: 'unset', text: 'Not set' });
-  const md = (text) => renderMarkdown(text, { attachment: attachmentChip(d) });
-  return h('article', { class: 'sheet' }, head,
-    h('h1', { class: 'sheet-title', text: d.title }),
+  const md = (text) => (showSource ? h('pre', { class: 'source', text }) : renderMarkdown(text, { attachment: attachmentChip(d) }));
+  // Edits left unsaved in this browser (a closed tab, a crash) wait to be picked up again.
+  const kept = editable ? savedEdit(d) : null;
+  let resume = null;
+  if (kept) {
+    const go = h('button', { class: 'btn btn--sm', type: 'button' }, 'Resume editing');
+    go.addEventListener('click', () => { editing = d.id; render(); });
+    const drop = h('button', { class: 'btn btn--plain btn--sm', type: 'button' }, 'Discard');
+    drop.addEventListener('click', () => { forgetEdit(d.id); toast('Unsaved edits discarded.'); render(); });
+    resume = h('div', { class: 'resume' }, h('span', { text: `You have edits from ${ago(kept.at)} that are not saved.` }), h('span', { class: 'buttons' }, drop, go));
+  }
+  return h('article', { class: 'panel doc' }, head, resume,
+    h('h1', { class: 'doc-title', text: d.title }),
     h('dl', { class: 'ledger' },
       row('Program', d.program?.url ? h('a', { class: 'inline-link', href: d.program.url, target: '_blank', rel: 'noopener', text: d.program.name || d.handle }) : d.handle),
-      row('Asset', d.asset?.identifier ? h('span', { class: 'mono', text: d.asset.identifier }) : unset),
-      row(getAdapter(d.platform)?.weaknessLabel || 'Weakness', d.weakness ? h('span', {}, d.weakness.name, d.weakness.priority ? h('span', { class: 'muted mono', text: `  P${d.weakness.priority}` }) : null) : unset.cloneNode(true)),
+      row('Asset', d.asset?.identifier ? h('span', { class: 'mono', text: d.asset.identifier }) : unsetField(d, 'asset')),
+      row(getAdapter(d.platform)?.weaknessLabel || 'Weakness', d.weakness ? h('span', {}, d.weakness.name, d.weakness.priority ? h('span', { class: 'muted mono', text: `  P${d.weakness.priority}` }) : null) : unsetField(d, 'weakness')),
       row('Severity', severity(d.severity)),
       row('CVSS', d.cvss_vector ? h('span', { class: 'mono', text: d.cvss_vector }) : null),
       row('URL', d.url ? h('span', {}, h('span', { class: 'mono', text: d.url }), d.url_note ? h('span', { class: 'url-note', text: d.url_note }) : null) : null),
@@ -265,33 +429,89 @@ function sheet(d, editable) {
       (d.custom_fields || []).map((cf) => row(cf.label, cf.value === true ? 'Yes' : cf.value === false ? 'No' : String(cf.value))),
       row('Agent', h('span', {}, d.source, h('span', { class: 'muted', text: ` · ${when(d.created_at)}` }))),
       row('Report', d.report?.url ? h('a', { class: 'inline-link mono', href: d.report.url, target: '_blank', rel: 'noopener', text: d.report.id ? `#${d.report.id}` : 'Open' }) : null)),
-    h('section', { class: 'sheet-block' }, h('h2', { class: 'label', text: 'Description' }), md(d.description)),
-    h('section', { class: 'sheet-block' }, h('h2', { class: 'label', text: 'Impact' }), md(d.impact)));
+    h('section', { class: 'doc-block' }, h('h2', { class: 'label', text: 'Description' }), md(d.description)),
+    h('section', { class: 'doc-block' }, h('h2', { class: 'label', text: 'Impact' }), md(d.impact)));
+}
+
+// Unsaved edits are kept in this browser as they are typed, so a closed tab or a crash loses
+// nothing. A copy made against an older version of the draft is not offered back.
+const EDIT_KEY = (id) => `scopedown:edit:${id}`;
+function savedEdit(d) {
+  try {
+    const copy = JSON.parse(localStorage.getItem(EDIT_KEY(d.id)) || 'null');
+    return copy?.base === d.updated_at ? copy : null;
+  } catch {
+    return null;
+  }
+}
+function forgetEdit(id) {
+  localStorage.removeItem(EDIT_KEY(id));
+  dirty = false;
+}
+
+// Asks before unsaved edits are thrown away. Resolves true when it is fine to leave.
+async function leaveEdit() {
+  if (!dirty) return true;
+  const r = await dialog({ title: 'Discard your changes?', body: 'Your edits to this draft are not saved.', confirm: 'Discard', cancel: 'Keep editing', tone: 'danger' });
+  if (r.action !== 'confirm') return false;
+  if (editing) forgetEdit(editing);
+  editing = null;
+  return true;
 }
 
 function editForm(d) {
+  const kept = savedEdit(d);
+  const v = kept || d;
   const title = h('textarea', { class: 'input edit-title', rows: '2', maxlength: '150', 'aria-label': 'Title' });
-  title.value = d.title;
-  const sev = h('select', { class: 'input', 'aria-label': 'Severity', style: 'width:auto' }, ['none', 'low', 'medium', 'high', 'critical'].map((v) => h('option', { value: v, selected: v === d.severity, text: v[0].toUpperCase() + v.slice(1) })));
+  title.value = v.title;
+  const sev = h('select', { class: 'input', 'aria-label': 'Severity', style: 'width:auto' }, ['none', 'low', 'medium', 'high', 'critical'].map((s) => h('option', { value: s, selected: s === v.severity, text: s[0].toUpperCase() + s.slice(1) })));
   const desc = h('textarea', { class: 'input', rows: '20', 'aria-label': 'Description' });
-  desc.value = d.description;
+  desc.value = v.description;
   const impact = h('textarea', { class: 'input', rows: '6', 'aria-label': 'Impact' });
-  impact.value = d.impact;
-  const save = h('button', { class: 'action action--sm', type: 'submit' }, 'Save changes');
-  const cancel = h('button', { class: 'action action--quiet action--sm', type: 'button', onClick: () => { editing = null; render(); } }, 'Cancel');
+  impact.value = v.impact;
+  const values = () => ({ title: title.value.replace(/\s*\n\s*/g, ' '), severity: sev.value, description: desc.value, impact: impact.value });
+  const same = (x) => x.title === d.title && x.severity === d.severity && x.description === d.description && x.impact === d.impact;
+  const note = h('span', { class: 'edit-state', 'aria-live': 'polite' });
+  const track = () => {
+    const now = values();
+    dirty = !same(now);
+    if (dirty) localStorage.setItem(EDIT_KEY(d.id), JSON.stringify({ base: d.updated_at, at: new Date().toISOString(), ...now }));
+    else localStorage.removeItem(EDIT_KEY(d.id));
+    note.textContent = dirty ? 'Unsaved changes, kept in this browser' : '';
+  };
+  const save = h('button', { class: 'btn btn--primary', type: 'submit' }, h('span', { text: 'Save changes' }));
+  const cancel = h('button', { class: 'btn', type: 'button' }, 'Cancel');
+  cancel.addEventListener('click', async () => {
+    if (!(await leaveEdit())) return;
+    editing = null;
+    render();
+  });
   const field = (name, el) => h('label', { class: 'field' }, h('span', { class: 'label', text: name }), el);
   const form = h('form', { class: 'edit-form' },
     field('Title', title), field('Severity', sev), field('Description', desc), field('Impact', impact),
-    h('div', { class: 'edit-foot' }, h('span', {}, 'Markdown. Embed a file with ', h('code', { text: '{{attachment:name}}' }), '.'), h('span', { class: 'buttons' }, cancel, save)));
+    h('div', { class: 'edit-foot' }, h('span', {}, 'Markdown. Embed a file with ', h('code', { text: '{{attachment:name}}' }), '. ', note), h('span', { class: 'buttons' }, cancel, save)));
+  form.addEventListener('input', track);
+  form.addEventListener('change', track);
+  // Cmd/Ctrl+Enter saves, Escape cancels, as in most editors.
+  form.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); }
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.preventDefault(); cancel.click(); }
+  });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     busy(save, async () => {
-      await call('draft:save', { id: d.id, fields: { title: title.value.replace(/\s*\n\s*/g, ' '), severity: sev.value, description: desc.value, impact: impact.value } });
+      await call('draft:save', { id: d.id, fields: values() });
+      forgetEdit(d.id);
       editing = null;
       toast('Changes saved.');
       await render();
     });
   });
+  if (kept) {
+    dirty = !same(kept);
+    note.textContent = dirty ? 'Unsaved changes, kept in this browser' : '';
+    if (dirty) setTimeout(() => toast(`Restored the edits you had not saved, from ${ago(kept.at)}.`), 0);
+  }
   setTimeout(() => title.focus(), 0);
   return form;
 }
@@ -314,7 +534,10 @@ function rail(d, editable) {
     handed_off: handedOff(d, platform),
     failed: ['Filing failed. ', d.error || ''],
   }[d.status] || [''];
-  const stateLine = h('div', { class: 'state-line', dataset: { tone: d.status === 'failed' ? 'bad' : '' } }, status(d.status), h('p', {}, h('strong', { text: say[0] }), say.slice(1).join('')));
+  const stateLine = h('p', { class: 'state-line', dataset: { tone: d.status === 'failed' ? 'bad' : '' } }, h('strong', { text: say[0] }), say.slice(1).join(''));
+  const open = ['pending_review', 'failed'].includes(d.status);
+  const others = similar(d, drafts);
+  const { checks, blockers } = readiness(d, { direct, others });
 
   const primary = [];
   if (d.status === 'submitted' && d.report?.url) primary.push(linkOut('View report', d.report.url));
@@ -325,27 +548,71 @@ function rail(d, editable) {
     toast(adapter?.agent.prefill
       ? `Opening ${platform}'s form. ScopeDown fills it in. ${adapter.agent.prefill.finish}`
       : `Opened ${platform}'s form. Every field is on your clipboard, and listed here one by one.`);
-  }, { kind, go: 'out' });
-  if (d.status === 'handed_off') primary.push(openForm('outline'));
-  if (['pending_review', 'failed'].includes(d.status)) {
-    if (direct) primary.push(button(d.status === 'failed' ? 'Retry submit' : 'Submit report', () => submit(d), { go: 'next' }));
-    primary.push(openForm(direct ? 'outline' : 'action'));
+  }, { kind, go: 'out', block: true });
+  if (d.status === 'handed_off') primary.push(openForm('secondary'));
+  if (open) {
+    if (direct) {
+      const b = button(d.status === 'failed' ? 'Retry submit' : 'Submit report', () => submit(d), { go: 'next', block: true });
+      if (blockers.length) {
+        b.disabled = true;
+        b.setAttribute('aria-describedby', 'submit-blocked');
+      }
+      primary.push(b);
+    }
+    primary.push(openForm(direct ? 'secondary' : 'primary'));
   }
+  const blocked = blockers.length ? h('p', { class: 'blocked', id: 'submit-blocked', text: `Submit waits for: ${blockers.join(', ')}. Edit the draft or ask the agent to update it.` }) : null;
 
   const text = [];
-  if (editable && editing !== d.id) text.push(button('Edit', () => { editing = d.id; render(); }, { kind: 'link' }));
-  if (['pending_review', 'failed'].includes(d.status)) text.push(button('Reject', () => reject(d), { kind: 'link' }));
-  if (d.status !== 'submitting') text.push(button('Delete', () => remove(d), { kind: 'link' }));
-  for (const t of text) t.classList.add('link--muted');
+  if (editable && editing !== d.id) text.push(button('Edit', () => { editing = d.id; render(); }, { kind: 'plain', small: true }));
+  if (['pending_review', 'failed'].includes(d.status)) text.push(button('Reject', () => reject(d), { kind: 'plain', small: true }));
+  if (d.status !== 'submitting') text.push(button('Delete', () => remove(d), { kind: 'plain', small: true }));
 
   const showFields = d.status === 'handed_off' || (!direct && ['pending_review', 'failed'].includes(d.status));
-  return h('aside', { class: 'rail', 'aria-label': 'Review' },
-    h('section', { class: 'rail-block lead' }, stateLine,
-      primary.length ? h('div', { class: 'rail-actions' }, primary) : null,
-      text.length ? h('div', { class: 'text-actions' }, text) : null),
+  return h('aside', { class: 'inspector', 'aria-label': 'Review' },
+    h('section', { class: 'panel pane pane--lead' }, stateLine,
+      open ? h('ul', { class: 'checks', 'aria-label': 'Before you file' }, checks) : null,
+      primary.length ? h('div', { class: 'pane-actions' }, primary) : null,
+      blocked,
+      text.length ? h('div', { class: 'pane-text-actions' }, text) : null),
+    others.length ? similarBlock(others) : null,
     showFields ? fieldsBlock(d) : null,
     filesBlock(d, editable),
     historyBlock(d));
+}
+
+// What the draft has and lacks before it is filed. Blockers are what the program requires and
+// the draft does not carry; the rest are things worth a look.
+function readiness(d, { direct, others }) {
+  const weakness = getAdapter(d.platform)?.weaknessLabel || 'Weakness';
+  const files = (d.attachments || []).length;
+  const out = [];
+  const blockers = [];
+  const add = (tone, text) => out.push(h('li', { dataset: { tone } }, icon(tone === 'ok' ? 'check' : tone === 'note' ? 'dot' : 'alert', { size: 14 }), h('span', { text })));
+  for (const [key, name] of [['asset', 'Asset'], ['weakness', weakness]]) {
+    const has = key === 'asset' ? d.asset?.identifier : d.weakness;
+    if (has) add('ok', `${name} set`);
+    else if (d.required?.[key]) { add('bad', `${name} missing, the program requires one`); blockers.push(name.toLowerCase()); }
+    else add('note', `No ${name.toLowerCase()}; the program does not require one`);
+  }
+  if (d.url_note) add('warn', d.url_note);
+  add(files ? 'ok' : 'note', files ? `${files} file${files === 1 ? '' : 's'} attached` : 'No evidence attached');
+  if ((d.custom_fields || []).length) add('ok', `${d.custom_fields.length} custom field${d.custom_fields.length === 1 ? '' : 's'}, filled in ${direct ? 'the report' : 'the form'}`);
+  if (others.length) add('warn', `${others.length} similar draft${others.length === 1 ? '' : 's'} for this program, below`);
+  return { checks: out, blockers };
+}
+
+// Drafts for the same program that may report the same bug, so nothing is filed twice.
+function similarBlock(others) {
+  return pane(`Similar drafts · ${others.length}`, null, h('ul', { class: 'panel list similar' }, others.map((o) => h('li', {},
+    h('a', { class: 'item', href: `#/drafts/${o.id}` },
+      h('span', { class: 'item-main' }, h('span', { class: 'item-title similar-title', text: o.title }), h('span', { class: 'item-sub', text: [o.asset?.identifier, ago(o.updated_at)].filter(Boolean).join(' · ') })),
+      status(o.status))))));
+}
+
+// A part of the inspector: a small heading with its own action, over a panel.
+function pane(title, action, body) {
+  return h('section', { class: 'pane-group' }, h('div', { class: 'pane-head' }, h('h2', { class: 'label', text: title }), action || null), body);
 }
 
 // What the hand-off left for the hunter: filled fields, anything to do by hand, the last steps.
@@ -363,13 +630,12 @@ function handedOff(d, platform) {
 // The platform form's fields in its own order, one click each.
 function fieldsBlock(d) {
   const fields = getAdapter(d.platform)?.agent.formFields(d) || [];
-  const all = h('button', { class: 'link link--muted', type: 'button' }, h('span', { text: 'Copy all' }));
+  const all = h('button', { class: 'link link--muted', type: 'button' }, 'Copy all');
   all.addEventListener('click', () => copyAll(d));
-  return h('section', { class: 'rail-block' },
-    h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline' }, h('h2', { class: 'label', text: `${label(d.platform)} form` }), all),
-    h('ul', { class: 'rows fields' }, fields.map(([k, v]) => {
-      const end = h('span', { class: 'row-end', text: 'Copy' });
-      const b = h('button', { class: 'row', type: 'button', title: `Copy ${k}` }, h('span', { class: 'row-title' }, h('span', { class: 'k', text: k }), h('span', { class: 'v', text: String(v).split('\n').find((l) => l.trim() && !/^\s*#{1,6}\s/.test(l)) || '' })), end);
+  return pane(`${label(d.platform)} form`, all,
+    h('ul', { class: 'panel list fields' }, fields.map(([k, v]) => {
+      const end = h('span', { class: 'item-end item-end--hover', text: 'Copy' });
+      const b = h('button', { class: 'item', type: 'button', title: `Copy ${k}` }, h('span', { class: 'item-main' }, h('span', { class: 'item-sub', text: k }), h('span', { class: 'field-value', text: String(v).split('\n').find((l) => l.trim() && !/^\s*#{1,6}\s/.test(l)) || '' })), end);
       b.addEventListener('click', async () => {
         await navigator.clipboard.writeText(String(v));
         flash(end, 'Copied');
@@ -384,33 +650,70 @@ async function copyAll(d, { quiet = false } = {}) {
   if (!quiet) toast(`Copied ${fields.length} fields in ${label(d.platform)}'s order.`);
 }
 
+const MAX_FILES = 10;
+// Screenshots go through the cover tool first, where "Attach original" is one click away.
+const COVERABLE = /^image\/(png|jpeg|webp)$/;
+
+// Attaches files the user picked or dropped, one by one, and says how it went.
+async function attachFiles(d, list) {
+  const room = MAX_FILES - (d.attachments || []).length;
+  const files = [...list].slice(0, Math.max(0, room));
+  if (list.length > files.length) toast(`A draft holds ${MAX_FILES} files. ${list.length - files.length} not attached.`, { tone: 'error' });
+  const added = [];
+  for (const picked of files) {
+    try {
+      const file = COVERABLE.test(picked.type) ? await redactImage(picked) : picked;
+      if (!file) continue;
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      await call('file:add', { id: d.id, name: file.name, base64: btoa(s) });
+      added.push(file.name);
+    } catch (e) {
+      toast(`${picked.name}: ${e.message}`, { tone: 'error' });
+    }
+  }
+  if (added.length) toast(added.length === 1 ? `Attached ${added[0]}.` : `Attached ${added.length} files.`);
+  render();
+}
+
+// Files dropped anywhere on an editable draft are attached to it.
+function dropTarget(page, d) {
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  let depth = 0;
+  page.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; depth++; page.classList.add('dropping'); });
+  page.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; page.classList.remove('dropping'); } });
+  page.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  page.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    page.classList.remove('dropping');
+    if (e.dataTransfer.files.length) attachFiles(d, e.dataTransfer.files);
+  });
+}
+
 function filesBlock(d, editable) {
   const files = d.attachments || [];
   const picker = h('input', { type: 'file', multiple: true, hidden: true });
-  picker.addEventListener('change', async () => {
-    for (const file of picker.files) {
-      try {
-        const buf = new Uint8Array(await file.arrayBuffer());
-        let s = '';
-        for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-        await call('file:add', { id: d.id, name: file.name, base64: btoa(s) });
-        toast(`Attached ${file.name}.`);
-      } catch (e) {
-        toast(e.message, { tone: 'error' });
-      }
-    }
-    render();
-  });
-  const add = editable && files.length < 10 ? h('button', { class: 'link link--muted', type: 'button' }, h('span', { text: 'Add file' })) : null;
+  picker.addEventListener('change', () => attachFiles(d, picker.files));
+  const add = editable && files.length < MAX_FILES ? h('button', { class: 'link link--muted', type: 'button' }, 'Add file') : null;
   add?.addEventListener('click', () => picker.click());
 
-  const list = files.length ? h('ul', { class: 'rows files' }, files.map((a) => {
+  const list = files.length ? h('ul', { class: 'panel list files' }, files.map((a) => {
     const image = /^image\/(png|jpeg|gif|webp)$/.test(a.type);
-    const thumb = h('span', { class: 'thumb' }, icon(image ? 'image' : 'file'));
-    if (image) call('file:get', { fileId: a.id }).then((f) => thumb.replaceChildren(h('img', { src: `data:${f.type};base64,${f.base64}`, alt: '' }))).catch(() => {});
-    const open = h('button', { class: 'link link--muted', type: 'button', 'aria-label': `Open ${a.name}` }, h('span', { text: 'Open' }));
+    const thumb = h(image ? 'button' : 'span', { class: 'thumb', type: image ? 'button' : null, 'aria-label': image ? `View ${a.name}` : null, disabled: image ? true : null }, icon(image ? 'image' : 'file'));
+    if (image) {
+      call('file:get', { fileId: a.id }).then((f) => {
+        const src = `data:${f.type};base64,${f.base64}`;
+        thumb.replaceChildren(h('img', { src, alt: '' }));
+        thumb.disabled = false;
+        thumb.addEventListener('click', () => openLightbox({ src, name: a.name }));
+      }).catch(() => {});
+    }
+    const open = h('button', { class: 'btn btn--plain btn--sm', type: 'button', 'aria-label': `Open ${a.name}` }, 'Open');
     open.addEventListener('click', () => openFile(a));
-    const rm = editable ? h('button', { class: 'link link--muted', type: 'button', 'aria-label': `Remove ${a.name}` }, h('span', { text: 'Remove' })) : null;
+    const rm = editable ? h('button', { class: 'btn btn--plain btn--sm', type: 'button', 'aria-label': `Remove ${a.name}` }, 'Remove') : null;
     rm?.addEventListener('click', async () => {
       const r = await dialog({ title: `Remove ${a.name}?`, body: 'It will not be attached when the report is filed.', confirm: 'Remove', tone: 'danger' });
       if (r.action !== 'confirm') return;
@@ -418,22 +721,25 @@ function filesBlock(d, editable) {
       toast(`Removed ${a.name}.`);
       render();
     });
-    return h('li', { class: 'file' }, thumb,
-      h('div', { class: 'file-name' }, h('strong', { text: a.name, title: a.name }), h('span', { text: `${bytes(a.size)} · ${a.added_by === 'user' ? 'you' : a.added_by}` })),
+    return h('li', { class: 'item file' }, thumb,
+      h('div', { class: 'item-main' }, h('span', { class: 'file-name mono', text: a.name, title: a.name }), h('span', { class: 'item-sub', text: `${bytes(a.size)} · ${a.added_by === 'user' ? 'you' : a.added_by}` })),
       h('span', { class: 'file-actions' }, open, rm));
   })) : null;
 
-  return h('section', { class: 'rail-block' },
-    h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline' }, h('h2', { class: 'label', text: files.length ? `Evidence · ${files.length}` : 'Evidence' }), add, picker),
-    list || h('p', { class: 'rail-hint', text: 'No files. Images, video, logs, HAR, PDF or ZIP, up to 20 MB each.' }));
+  const hint = editable
+    ? 'Drop files anywhere on this draft, or add them. Screenshots open in a tool to cover secrets first. Up to 10 files of 20 MB.'
+    : 'No files.';
+  return h('div', { class: 'evidence' }, pane(files.length ? `Evidence · ${files.length}` : 'Evidence', h('span', {}, add, picker),
+    list || h('div', { class: 'panel pane-hint' }, hint)),
+    list && editable ? h('p', { class: 'drop-hint', text: 'Drop files anywhere on this draft to attach them.' }) : null);
 }
 
 function historyBlock(d) {
   const names = { created: 'Drafted', edited: 'Edited', submitting: 'Filing started', submitted: 'Filed', rejected: 'Rejected', handed_off: 'Opened in the form', prefilled: 'Filled the form', 'prefill failed': 'Could not fill the form', failed: 'Filing failed' };
-  return h('section', { class: 'rail-block' }, h('h2', { class: 'label', text: 'History' }),
-    h('ol', { class: 'history' }, [...d.history].reverse().slice(0, 12).map((e) => h('li', {},
-      h('time', { datetime: e.at, title: when(e.at), text: ago(e.at) }),
-      h('span', {}, names[e.event] || e.event[0].toUpperCase() + e.event.slice(1), h('span', { class: 'by', text: ` · ${e.by === 'user' ? 'you' : e.by}` }))))));
+  return pane('History', null,
+    h('ol', { class: 'timeline' }, [...d.history].reverse().slice(0, 12).map((e) => h('li', {},
+      h('span', {}, names[e.event] || e.event[0].toUpperCase() + e.event.slice(1), h('span', { class: 'muted', text: ` · ${e.by === 'user' ? 'you' : e.by}` })),
+      h('time', { datetime: e.at, title: when(e.at), text: ago(e.at) })))));
 }
 
 async function openFile(a) {
@@ -496,11 +802,10 @@ const SCOPE_KINDS = {
 const PERIODS = { '24h': ['Last 24 hours', 1], '7d': ['Last 7 days', 7], '30d': ['Last 30 days', 30], '90d': ['Last 90 days', 90] };
 const ASSET_TYPES = { web: 'Web', wildcard: 'Wildcard', api: 'API', network: 'IPs and ranges', android: 'Android', ios: 'iOS', executable: 'Executable', source_code: 'Source code', hardware: 'Hardware', iot: 'IoT', cloud: 'Cloud', blockchain: 'Blockchain', ai_model: 'AI model', other: 'Other' };
 const CHANGE_WORD = {
-  added: ['New', 'waiting'], changed: ['Changed', 'quiet'], removed: ['Removed', 'quiet'],
-  program_added: ['New program', 'waiting'], program_removed: ['Gone', 'quiet'],
+  added: ['New', 'strong'], changed: ['Changed', ''], removed: ['Removed', ''],
+  program_added: ['New program', 'strong'], program_removed: ['Gone', ''],
 };
 const FIELD_NAMES = { in_scope: 'In scope', bounty: 'Bounty', max_severity: 'Max severity', group: 'Group', reward: 'Reward', type: 'Type', location: 'Location', asset: 'Name' };
-const PROGRAMS_PER_PAGE = 20;
 const ROWS_PER_PROGRAM = 8;
 const COPYABLE = new Set(['web', 'wildcard', 'api', 'network']);
 let scopePoll = null;
@@ -530,9 +835,9 @@ function scopeStatusLine(st) {
   // Only a check that read everything counts as checked.
   const last = platforms.map(([, p]) => p.last_complete_at).filter(Boolean).sort().at(-1);
   const errors = running ? [] : platforms.filter(([, p]) => p.errors?.length).map(([id, p]) => `${label(id)}: ${p.errors[0]}${p.errors.length > 1 ? ` (and ${p.errors.length - 1} more)` : ''}`);
-  let word = ['Not checked yet', 'quiet'];
-  if (running) word = ['Checking', 'waiting'];
-  else if (last) word = [`Checked ${ago(last)}`, 'quiet'];
+  let word = ['Not checked yet', ''];
+  if (running) word = ['Checking', 'live'];
+  else if (last) word = [`Checked ${ago(last)}`, ''];
   else if (st.finished_at) word = ['Check failed', 'bad'];
   return h('div', { class: 'scope-state', id: 'scope-state', 'aria-live': 'polite' },
     h('span', { class: 'status', dataset: { tone: word[1] }, text: word[0] }),
@@ -570,29 +875,29 @@ function changeText(e) {
 }
 
 function scopeRow(e) {
-  const [word, tone] = CHANGE_WORD[e.kind] || [e.kind, 'quiet'];
+  const [word, tone] = CHANGE_WORD[e.kind] || [e.kind, ''];
   const programEvent = e.kind.startsWith('program_');
-  const end = h('span', { class: 'row-end', text: programEvent ? '' : 'Copy' });
+  const end = h('span', { class: 'item-end item-end--hover', text: 'Copy' });
   const facts = [];
   if (!programEvent) {
     facts.push(e.in_scope ? null : 'Out of scope');
     facts.push(e.bounty === true ? 'Bounty' : e.bounty === false ? 'No bounty' : null);
   }
   const body = [
-    h('span', { class: 'when', title: `${when(e.at)}${e.dated_by === 'platform' ? `, dated by ${label(e.platform)}` : ', when ScopeDown noticed'}`, text: ago(e.at) }),
-    h('span', { class: 'status', dataset: { tone }, text: word }),
-    h('span', { class: 'row-title' },
-      h('strong', { text: programEvent ? e.program_name : e.asset }),
-      h('span', { text: [changeText(e), e.location].filter(Boolean).join(' · ') })),
-    h('span', { class: 'scope-facts' },
+    h('span', { class: 'change-kind' }, h('span', { class: 'badge', dataset: { tone }, text: word })),
+    h('span', { class: 'item-main' },
+      h('span', { class: programEvent ? 'item-title change-name' : 'item-title change-asset mono', text: programEvent ? e.program_name : e.asset }),
+      h('span', { class: 'item-sub', text: [changeText(e), e.location].filter(Boolean).join(' · ') })),
+    h('span', { class: 'change-facts' },
       e.max_severity ? severity(e.max_severity) : null,
-      h('span', { class: 'mono muted', text: facts.filter(Boolean).join(' · ') })),
-    programEvent ? arrow('out') : end,
+      facts.some(Boolean) ? h('span', { class: 'muted', text: facts.filter(Boolean).join(' · ') }) : null),
+    h('time', { class: 'change-when', datetime: e.at, title: `${when(e.at)}${e.dated_by === 'platform' ? `, dated by ${label(e.platform)}` : ', when ScopeDown noticed'}`, text: ago(e.at) }),
+    programEvent ? h('span', { class: 'item-end' }, arrow('out')) : end,
   ];
   if (programEvent) {
-    return h('li', {}, h('a', { class: 'row', href: e.program_url, target: '_blank', rel: 'noopener', title: `Open ${e.program_name}` }, body));
+    return h('li', {}, h('a', { class: 'item change', href: e.program_url, target: '_blank', rel: 'noopener', title: `Open ${e.program_name}` }, body));
   }
-  const b = h('button', { class: 'row', type: 'button', title: `Copy ${e.asset}` }, body);
+  const b = h('button', { class: 'item change', type: 'button', title: `Copy ${e.asset}` }, body);
   b.addEventListener('click', async () => {
     await navigator.clipboard.writeText(e.asset);
     flash(end, 'Copied');
@@ -600,24 +905,96 @@ function scopeRow(e) {
   return h('li', {}, b);
 }
 
+// New in-scope targets a tester can paste into a tool: hosts, URLs, APIs and IP ranges.
+const newTargets = (events) => [...new Set(events.filter((e) => e.kind === 'added' && e.in_scope && COPYABLE.has(e.category)).map((e) => e.asset))];
+
+async function setMuted(key, on) {
+  const muted = scopeNotify(agent.settings).muted.filter((m) => m !== key);
+  if (on) muted.push(key);
+  await setPreference({ scopeNotify: { muted } }, on ? 'Muted. No notifications for this program; its changes stay listed here.' : 'Unmuted. New scope here notifies you again.');
+}
+
 function programBlock(g, params, { all }) {
+  const key = `${g.platform}:${g.program}`;
+  const muted = scopeNotify(agent.settings).muted.includes(key);
   const counts = Object.entries(g.counts).map(([k, n]) => `${n} ${(CHANGE_WORD[k]?.[0] || k).toLowerCase()}`).join(' · ');
   const targets = [...new Set(g.events.filter((e) => e.kind === 'added' && e.in_scope && COPYABLE.has(e.category)).map((e) => e.asset))];
-  const copy = targets.length ? h('button', { class: 'link link--muted', type: 'button' }, h('span', { text: `Copy ${targets.length} target${targets.length === 1 ? '' : 's'}` })) : null;
+  const copy = targets.length ? h('button', { class: 'btn btn--sm', type: 'button' }, `Copy ${targets.length} target${targets.length === 1 ? '' : 's'}`) : null;
   copy?.addEventListener('click', async () => {
     await navigator.clipboard.writeText(targets.join('\n'));
     toast(`Copied ${targets.length} new in-scope target${targets.length === 1 ? '' : 's'} from ${g.program_name}, one per line.`);
   });
-  const shown = all ? g.events : g.events.slice(0, ROWS_PER_PROGRAM);
-  return h('section', { class: 'scope-program', 'aria-label': g.program_name },
-    h('header', { class: 'scope-program-head' },
-      h('div', { class: 'scope-program-title' },
-        h('h2', {}, h('a', { class: 'link', href: g.program_url, target: '_blank', rel: 'noopener' }, h('span', { text: g.program_name }), arrow('out'))),
-        h('p', { class: 'mono', text: [label(g.platform), g.visibility, g.program, counts].filter(Boolean).join(' · ') })),
-      h('div', { class: 'scope-program-actions' }, copy,
-        all ? null : h('a', { class: 'link link--muted', href: scopeLink(params, { program: `${g.platform}:${g.program}` }) }, h('span', { text: 'Only this program' })))),
-    h('ul', { class: 'rows scope-rows' }, shown.map(scopeRow)),
-    g.events.length > shown.length ? h('a', { class: 'link link--muted scope-more', href: scopeLink(params, { program: `${g.platform}:${g.program}` }) }, h('span', { text: `All ${g.events.length} changes` }), arrow('next')) : null);
+  const open = all || expanded.has(key);
+  const shown = open ? g.events : g.events.slice(0, ROWS_PER_PROGRAM);
+  const mute = h('button', { class: 'btn btn--plain btn--sm', type: 'button', title: muted ? 'New scope here notifies you again' : 'No notifications for this program. Its changes stay listed here.', 'data-keep': `mute:${key}` }, muted ? 'Unmute' : 'Mute');
+  mute.addEventListener('click', () => busy(mute, () => setMuted(key, !muted)));
+  const more = h('button', { class: 'program-more', type: 'button', 'aria-expanded': 'false', 'data-keep': `more:${key}` }, `Show all ${g.events.length} changes`, icon('chevron', { size: 12 }));
+  more.addEventListener('click', async () => {
+    expanded.add(key);
+    await render();
+    // Focus lands on the first row that was hidden, where reading goes on.
+    const rows = [...document.querySelectorAll('.program')].find((s) => s.dataset.key === key)?.querySelectorAll('.item.change');
+    rows?.[ROWS_PER_PROGRAM]?.focus();
+  });
+  return h('section', { class: 'panel program', 'aria-label': g.program_name, dataset: { muted: String(muted), key } },
+    h('header', { class: 'program-head' },
+      h('div', { class: 'program-title' },
+        h('h2', {}, h('a', { class: 'program-link', href: g.program_url, target: '_blank', rel: 'noopener' }, g.program_name, arrow('out')), muted ? h('span', { class: 'badge', text: 'Muted' }) : null),
+        h('p', {}, [label(g.platform), g.visibility].filter(Boolean).join(' · '), ' · ', h('span', { class: 'mono', text: g.program }), counts ? ` · ${counts}` : '')),
+      h('div', { class: 'program-actions' },
+        mute,
+        all ? null : h('a', { class: 'btn btn--plain btn--sm', href: scopeLink(params, { program: key }) }, 'Only this program'),
+        copy)),
+    h('ul', { class: 'list changes' }, shown.map(scopeRow)),
+    g.events.length > shown.length ? more : null);
+}
+
+// The changes on screen as a file: CSV for a spreadsheet, Markdown for notes or an agent.
+// Cells that a spreadsheet would read as a formula get a leading quote.
+function exportChanges(events, format) {
+  const row = (e) => ({
+    when: e.at,
+    platform: label(e.platform),
+    program: e.program_name,
+    handle: e.program,
+    change: CHANGE_WORD[e.kind]?.[0] || e.kind,
+    asset: e.kind.startsWith('program_') ? '' : e.asset,
+    in_scope: e.kind.startsWith('program_') ? '' : e.in_scope ? 'yes' : 'no',
+    bounty: e.bounty === true ? 'yes' : e.bounty === false ? 'no' : '',
+    max_severity: e.max_severity || '',
+    details: [changeText(e), e.location].filter(Boolean).join(' · '),
+  });
+  const rows = events.map(row);
+  const day = new Date().toISOString().slice(0, 10);
+  let text;
+  let type;
+  if (format === 'csv') {
+    const cell = (v) => {
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const cols = Object.keys(row(events[0] || { kind: '' }));
+    text = `${[cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\r\n')}\r\n`;
+    type = 'text/csv';
+  } else {
+    const esc = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+    const byProgram = new Map();
+    for (const r of rows) {
+      const k = `${r.program} (${r.platform} · ${r.handle})`;
+      if (!byProgram.has(k)) byProgram.set(k, []);
+      byProgram.get(k).push(r);
+    }
+    text = `# Scope changes, exported ${day}\n\n${[...byProgram].map(([k, list]) => `## ${esc(k)}\n\n| When | Change | Asset | In scope | Bounty | Max severity | Details |\n|---|---|---|---|---|---|---|\n${list.map((r) => `| ${r.when.slice(0, 10)} | ${esc(r.change)} | ${r.asset ? `\`${esc(r.asset).replace(/`/g, '')}\`` : ''} | ${r.in_scope} | ${r.bounty} | ${r.max_severity} | ${esc(r.details)} |`).join('\n')}\n`).join('\n')}`;
+    type = 'text/markdown';
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = h('a', { href: url, download: `scopedown-scope-${day}.${format === 'csv' ? 'csv' : 'md'}` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  toast(`Exported ${events.length} change${events.length === 1 ? '' : 's'}.`);
 }
 
 function scopeFilters(params) {
@@ -627,19 +1004,20 @@ function scopeFilters(params) {
     el.addEventListener('change', () => { location.hash = scopeLink(params, { [key]: el.value === fallback ? null : el.value }); });
     return field(name, el);
   };
+  // Two on/off filters, as pressed buttons in one segmented group.
   const check = (key, text, on) => {
-    const el = h('input', { type: 'checkbox', class: 'switch', checked: on });
-    el.addEventListener('change', () => { location.hash = scopeLink(params, { [key]: el.checked === (key === 'scope') ? null : (key === 'scope' ? 'any' : '1') }); });
-    return h('label', { class: 'scope-check' }, el, h('span', { text }));
+    const el = h('button', { type: 'button', 'aria-pressed': String(on) }, text);
+    el.addEventListener('click', () => { location.hash = scopeLink(params, { [key]: !on === (key === 'scope') ? null : (key === 'scope' ? 'any' : '1') }); });
+    return el;
   };
-  const search = h('input', { class: 'input', type: 'search', value: params.get('q') || '', placeholder: 'Asset, program or group', spellcheck: 'false', 'aria-label': 'Search' });
+  const search = h('input', { class: 'input', type: 'search', value: params.get('q') || '', placeholder: 'Search assets, programs, groups', spellcheck: 'false', 'aria-label': 'Search' });
   const form = h('form', { class: 'scope-filters', role: 'search', 'aria-label': 'Filter scope changes' },
+    h('label', { class: 'search scope-search' }, icon('search', { size: 14 }), search),
     select('period', Object.fromEntries(Object.entries(PERIODS).map(([k, [t]]) => [k, t])), '7d', 'Period'),
     select('platform', { all: 'All platforms', ...Object.fromEntries(ADAPTERS.filter((a) => a.agent.watch).map((a) => [a.id, a.label])) }, 'all', 'Platform'),
     select('type', { all: 'All asset types', ...ASSET_TYPES }, 'all', 'Asset type'),
     select('vis', { all: 'Private and public', private: 'Private', public: 'Public' }, 'all', 'Programs'),
-    field('Search', search),
-    h('div', { class: 'scope-checks' }, check('scope', 'In scope only', params.get('scope') !== 'any'), check('bounty', 'Bounty only', params.get('bounty') === '1')));
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Only' }, check('scope', 'In scope only', params.get('scope') !== 'any'), check('bounty', 'Bounty only', params.get('bounty') === '1')));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     location.hash = scopeLink(params, { q: search.value.trim() || null });
@@ -666,10 +1044,9 @@ async function scopeView(params) {
 
   const lede = 'New and changed scope across every program you can submit to, dated by the platforms. Copy an asset to start on it.';
   if (!agent.settings.agentEnabled) {
-    const on = button('Turn on agent access', () => enableAgents(true), { small: true });
-    on.classList.remove('action--block');
-    return h('div', {}, pageHead({ eyebrow: 'Scope watch', title: 'Scope', lede }),
-      h('div', { class: 'region-empty' }, h('div', {}, h('h2', { text: 'Scope watch reads your programs through this browser' }), h('p', { text: `It needs agent access to ${ADAPTERS.map((a) => a.label).join(' and ')}.` })), on));
+    return h('div', { class: 'page' }, pageHead({ title: 'Scope', lede }),
+      h('div', { class: 'panel' }, empty('target', 'Scope watch reads your programs through this browser', `It needs agent access to ${ADAPTERS.map((a) => a.label).join(' and ')}.`,
+        button('Turn on agent access', () => enableAgents(true)))));
   }
 
   const data = await call('scope:list', { filters });
@@ -679,28 +1056,39 @@ async function scopeView(params) {
   const counts = Object.fromEntries(Object.entries(SCOPE_KINDS).map(([k, v]) => [k, v.kinds ? data.events.filter((e) => v.kinds.includes(e.kind)).length : data.events.length]));
   const events = SCOPE_KINDS[kind].kinds ? data.events.filter((e) => SCOPE_KINDS[kind].kinds.includes(e.kind)) : data.events;
 
-  const check = h('button', { class: 'action action--sm', type: 'button', disabled: running, 'aria-busy': running ? 'true' : null }, running ? 'Checking' : 'Check now', arrow('next'));
+  const check = h('button', { class: 'btn btn--primary', type: 'button', disabled: running, 'aria-busy': running ? 'true' : null }, h('span', { text: running ? 'Checking' : 'Check now' }));
   check.addEventListener('click', () => checkNow(check));
-  const auto = h('a', { class: 'link link--muted', href: '#/settings?focus=scope-watch' }, h('span', { text: data.watch ? `Checks every ${data.every} minutes` : 'Auto-check off' }));
-  const fresh = counts.new;
+  const auto = h('a', { class: 'btn btn--plain', href: '#/settings?focus=scope-watch' }, data.watch ? everyText(data.every) : 'Auto-check off');
   const head = pageHead({
-    eyebrow: checked ? `${fresh} new in ${PERIODS[period][0].toLowerCase()}` : 'Scope watch',
     title: 'Scope',
     lede,
-    side: h('div', { class: 'scope-side' }, h('div', { class: 'scope-side-row' }, auto, check), scopeStatusLine(st)),
+    side: h('div', { class: 'page-actions' }, auto, check),
   });
   if (running) watchScope();
 
   if (!checked && !data.events.length) {
-    return h('div', {}, head, h('div', { class: 'region-empty' }, h('div', {},
-      h('h2', { text: running ? 'Checking every program for the first time' : 'No scope checked yet' }),
-      h('p', { text: 'The first check reads every program you can submit to: about a minute on HackerOne and 10 on Bugcrowd, which allows one request a second. It lists what the platforms added in the last 30 days.' }))));
+    return h('div', { class: 'page' }, head, scopeStatusLine(st), h('div', { class: 'panel' },
+      empty('target', running ? 'Checking every program for the first time' : 'No scope checked yet',
+        'The first check reads every program you can submit to: about a minute on HackerOne and 10 on Bugcrowd, which allows one request a second. It lists what the platforms added in the last 30 days.')));
   }
 
-  const kinds = h('nav', { class: 'filters', 'aria-label': 'Kind of change' }, Object.entries(SCOPE_KINDS).map(([k, v]) => h('a', {
-    href: scopeLink(params, { kind: k === 'new' ? null : k }),
-    'aria-current': String(k === kind),
-  }, v.label, h('span', { class: 'n', text: String(counts[k]) }))));
+  const kinds = segments('Kind of change', Object.entries(SCOPE_KINDS).map(([k, v]) => ({
+    text: v.label, href: scopeLink(params, { kind: k === 'new' ? null : k }), current: k === kind, n: counts[k],
+  })));
+  const targets = newTargets(events);
+  const copyAllTargets = targets.length ? h('button', { class: 'btn btn--sm', type: 'button', title: 'New in-scope hosts, URLs, APIs and IP ranges in this list, one per line' }, `Copy ${targets.length} new target${targets.length === 1 ? '' : 's'}`) : null;
+  copyAllTargets?.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(targets.join('\n'));
+    toast(`Copied ${targets.length} new in-scope target${targets.length === 1 ? '' : 's'}, one per line.`);
+  });
+  const exporter = events.length ? h('details', { class: 'menu' },
+    h('summary', { class: 'btn btn--sm' }, 'Export'),
+    h('div', { class: 'menu-pop panel', role: 'group', 'aria-label': 'Export the changes in this list' },
+      ...[['csv', 'CSV, for a spreadsheet'], ['md', 'Markdown, for notes or an agent']].map(([f, t]) => {
+        const b = h('button', { class: 'item', type: 'button' }, t);
+        b.addEventListener('click', (e) => { e.target.closest('details').open = false; exportChanges(events, f); });
+        return b;
+      }))) : null;
 
   const groups = new Map();
   for (const e of events) {
@@ -710,27 +1098,31 @@ async function scopeView(params) {
     g.counts[e.kind] = (g.counts[e.kind] || 0) + 1;
     g.events.push(e);
   }
-  // A new program leads its own group.
+  // A new program leads its own group. Muted programs go to the end of the list.
   for (const g of groups.values()) g.events.sort((x, y) => y.kind.startsWith('program_') - x.kind.startsWith('program_'));
-  const list = [...groups.values()];
+  const mutedKeys = new Set(scopeNotify(agent.settings).muted);
+  const list = [...groups.values()].sort((a, b) => mutedKeys.has(`${a.platform}:${a.program}`) - mutedKeys.has(`${b.platform}:${b.program}`));
   const one = Boolean(filters.handle);
+  const PROGRAMS_PER_PAGE = limit(agent.settings, 'pageSize');
   const page = Math.max(1, Number(p('page')) || 1);
   const shown = list.slice((page - 1) * PROGRAMS_PER_PAGE, page * PROGRAMS_PER_PAGE);
   const back = one ? h('a', { class: 'link link--muted back', href: scopeLink(params, { program: null }) }, arrow('back'), h('span', { text: 'All programs' })) : null;
 
   const body = list.length
-    ? h('div', { class: 'scope-list' }, shown.map((g) => programBlock(g, params, { all: one })))
-    : h('div', { class: 'region-empty' },
-      h('div', {}, h('h2', { text: `Nothing ${SCOPE_KINDS[kind].label.toLowerCase() === 'all' ? '' : `${SCOPE_KINDS[kind].label.toLowerCase()} `}in ${PERIODS[period][0].toLowerCase()}` }), h('p', { text: 'Try a longer period, or clear the filters.' })),
-      h('a', { class: 'link', href: '#/scope' }, h('span', { text: 'Clear filters' }), arrow('next')));
+    ? h('div', { class: 'programs' }, shown.map((g) => programBlock(g, params, { all: one })))
+    : h('div', { class: 'panel' }, empty('target',
+      `Nothing ${SCOPE_KINDS[kind].label.toLowerCase() === 'all' ? '' : `${SCOPE_KINDS[kind].label.toLowerCase()} `}in ${PERIODS[period][0].toLowerCase()}`,
+      'Try a longer period, or clear the filters.',
+      h('a', { class: 'btn', href: '#/scope' }, 'Clear filters')));
   const pages = Math.ceil(list.length / PROGRAMS_PER_PAGE);
   const pager = pages > 1 ? h('div', { class: 'pager' },
-    h('span', { text: `Programs ${(page - 1) * PROGRAMS_PER_PAGE + 1} to ${Math.min(page * PROGRAMS_PER_PAGE, list.length)} of ${list.length}` }),
+    h('span', { text: `Programs ${(page - 1) * PROGRAMS_PER_PAGE + 1}–${Math.min(page * PROGRAMS_PER_PAGE, list.length)} of ${list.length}` }),
     h('nav', { 'aria-label': 'Pages' },
-      h('a', { class: 'link', href: scopeLink(params, { page: String(page - 1) }), hidden: page <= 1 }, arrow('back'), h('span', { text: 'Newer' })),
-      h('a', { class: 'link', href: scopeLink(params, { page: String(page + 1) }), hidden: page >= pages }, h('span', { text: 'Older' }), arrow('next')))) : null;
-  const capped = data.total > data.events.length ? h('p', { class: 'scope-note', text: `Showing the newest ${data.events.length} of ${data.total} changes. Narrow the filters to see the rest.` }) : null;
-  return h('div', {}, head, back, h('div', { class: 'scope-tools' }, kinds, scopeFilters(params)), capped, body, pager);
+      h('a', { class: 'btn btn--sm', href: scopeLink(params, { page: String(page - 1) }), hidden: page <= 1 }, arrow('back'), h('span', { text: 'Newer' })),
+      h('a', { class: 'btn btn--sm', href: scopeLink(params, { page: String(page + 1) }), hidden: page >= pages }, h('span', { text: 'Older' }), arrow('next')))) : null;
+  const capped = data.total > data.events.length ? h('p', { class: 'note', text: `Showing the newest ${data.events.length} of ${data.total} changes. Narrow the filters to see the rest.` }) : null;
+  return h('div', { class: 'page page--wide' }, head, scopeStatusLine(st), back,
+    h('div', { class: 'toolbar' }, kinds, h('div', { class: 'toolbar-end' }, copyAllTargets, exporter)), scopeFilters(params), capped, body, pager);
 }
 
 // ---------------------------------------------------------------- activity
@@ -740,32 +1132,93 @@ async function activityView(params) {
   const errors = params.get('errors') === '1';
   const list = errors ? all.filter((e) => !e.ok) : all;
   const limit = Math.max(50, Number(params.get('show')) || 50);
-  const head = pageHead({ eyebrow: 'Agent console', title: 'Activity', lede: 'Every operation an agent ran through this browser. Report text is never logged.' });
-  const filters = h('nav', { class: 'filters', 'aria-label': 'Filter activity' },
-    h('a', { href: '#/activity', 'aria-current': String(!errors) }, 'All', h('span', { class: 'n', text: String(all.length) })),
-    h('a', { href: '#/activity?errors=1', 'aria-current': String(errors) }, 'Errors', h('span', { class: 'n', text: String(all.filter((e) => !e.ok).length) })));
+  const head = pageHead({ title: 'Activity', lede: 'Every operation an agent ran through this browser. Report text is never logged.' });
+  const filters = h('div', { class: 'toolbar' }, segments('Filter activity', [
+    { text: 'All', href: '#/activity', current: !errors, n: all.length },
+    { text: 'Errors', href: '#/activity?errors=1', current: errors, n: all.filter((e) => !e.ok).length },
+  ]));
   if (!list.length) {
-    return h('div', {}, head, filters, h('div', { class: 'region-empty', style: 'margin-top:16px' }, h('div', {}, h('h2', { text: errors ? 'No errors' : 'No activity yet' }), h('p', { text: 'Operations show up here as soon as an agent connects.' }))));
+    return h('div', { class: 'page' }, head, filters, h('div', { class: 'panel' }, empty('activity', errors ? 'No errors' : 'No activity yet', 'Operations show up here as soon as an agent connects.')));
   }
-  return h('div', {}, head, filters,
-    h('table', { class: 'table', style: 'margin-top:16px' },
+  return h('div', { class: 'page page--wide' }, head, filters,
+    h('div', { class: 'panel table-wrap' }, h('table', { class: 'table' },
       h('thead', {}, h('tr', {}, ['When', 'Agent', 'Operation', 'Program', 'Result'].map((t) => h('th', { scope: 'col', text: t })))),
       h('tbody', {}, list.slice(0, limit).map((e) => h('tr', {},
-        h('td', { class: 'when', title: when(e.at), text: ago(e.at) }),
+        h('td', { class: 'when' }, h('time', { datetime: e.at, title: when(e.at), text: ago(e.at) })),
         h('td', { text: e.client }),
         h('td', { class: 'op', text: e.op }),
-        h('td', { text: [e.platform && label(e.platform), e.program].filter(Boolean).join(' · ') }),
-        h('td', { class: e.ok ? 'detail-cell' : 'detail-cell bad', text: e.detail || (e.ok ? `ok · ${e.ms} ms` : 'failed') }))))),
+        h('td', {}, e.platform ? label(e.platform) : '', e.program ? [e.platform ? ' · ' : '', h('span', { class: 'mono', text: e.program })] : null),
+        h('td', { class: 'result' }, e.ok ? h('span', { class: 'muted', text: e.detail || `${e.ms} ms` }) : h('span', { class: 'badge', dataset: { tone: 'bad' }, text: 'Failed' }), !e.ok && e.detail ? h('span', { class: 'result-detail', text: e.detail }) : null)))))),
     list.length > limit ? h('div', { class: 'pager' }, h('span', { text: `${limit} of ${list.length}` }),
-      h('a', { class: 'link', href: `#/activity?${errors ? 'errors=1&' : ''}show=${limit + 50}` }, h('span', { text: 'Show more' }), arrow('next'))) : null);
+      h('a', { class: 'btn btn--sm', href: `#/activity?${errors ? 'errors=1&' : ''}show=${limit + 50}` }, 'Show more')) : null);
 }
 
 // ---------------------------------------------------------------- settings
 
+// How the choices of each limit read in a menu.
+const everyText = (m) => (m === 1440 ? 'Once a day' : m % 60 ? `Every ${m} minutes` : m === 60 ? 'Every hour' : `Every ${m / 60} hours`);
+const keepText = (d) => (d === 0 ? 'Never' : d === 365 ? 'After a year' : `After ${d} days`);
+const CHOICE_TEXT = {
+  activityLimit: (n) => `Last ${n.toLocaleString('en-US')}`,
+  watchMinutes: everyText,
+  scopeKeepDays: (d) => (d === 365 ? 'A year' : `${d} days`),
+  draftsKeepDays: keepText,
+  pageSize: (n) => `${n} per page`,
+};
+
+async function setPreference(patch, message) {
+  agent.settings = await call('settings:preferences', { patch });
+  if (message) toast(message);
+  render();
+}
+
+// A menu for one limit: its choices, the current one selected, saved as soon as it changes.
+function limitMenu(key, name, message) {
+  const current = limit(agent.settings, key);
+  const el = h('select', { class: 'input limit', 'aria-label': name }, LIMITS[key].choices.map((v) => h('option', { value: String(v), selected: v === current, text: CHOICE_TEXT[key](v) })));
+  el.addEventListener('change', () => {
+    const v = Number(el.value);
+    busy(el, () => setPreference({ [key]: v }, message(v)));
+  });
+  return el;
+}
+
+// Which new scope notifies: bounty only, some asset types, never the muted programs. The Scope
+// page lists everything either way.
+function notifyFilters(s) {
+  const f = scopeNotify(s);
+  const off = s.notifyScope === false;
+  const bounty = h('input', { type: 'checkbox', class: 'switch', checked: f.bountyOnly, disabled: off, 'aria-label': 'Only bounty-eligible scope notifies' });
+  bounty.addEventListener('change', () => setPreference({ scopeNotify: { bountyOnly: bounty.checked } }, bounty.checked ? 'Only bounty-eligible scope notifies you.' : 'Scope with or without a bounty notifies you.'));
+  const types = h('div', { class: 'chips', role: 'group', 'aria-label': 'Asset types that notify' },
+    [['all', 'All types'], ...CATEGORIES.map((c) => [c, ASSET_TYPES[c] || c])].map(([c, t]) => {
+      const on = c === 'all' ? !f.types.length : f.types.includes(c);
+      const b = h('button', { class: 'chip', type: 'button', 'aria-pressed': String(on), disabled: off, 'data-keep': `type:${c}` }, t);
+      b.addEventListener('click', () => {
+        const next = c === 'all' ? [] : on ? f.types.filter((x) => x !== c) : [...f.types, c];
+        setPreference({ scopeNotify: { types: next } }, next.length ? `New ${next.map((x) => (ASSET_TYPES[x] || x).toLowerCase()).join(', ')} scope notifies you.` : 'Every asset type notifies you.');
+      });
+      return b;
+    }));
+  const muted = f.muted.map((key) => {
+    const [pid, handle] = key.split(':');
+    const un = h('button', { class: 'btn btn--plain btn--sm', type: 'button' }, 'Unmute');
+    un.addEventListener('click', () => busy(un, () => setMuted(key, false)));
+    return h('li', { class: 'muted-row' }, h('span', {}, h('span', { class: 'mono', text: handle }), h('span', { class: 'muted', text: ` · ${label(pid)}` })), un);
+  });
+  return [
+    h('li', { class: 'setting' }, h('div', { class: 'setting-text' }, h('h3', { text: 'Only bounty-eligible scope' }), h('p', {}, 'New programs still notify you.')), bounty),
+    h('li', { class: 'setting setting--stack' }, h('div', { class: 'setting-text' }, h('h3', { text: 'Asset types that notify' }), h('p', {}, 'Pick the kinds of asset you test. New programs notify you whatever they hold.')), types),
+    h('li', { class: 'setting setting--stack' }, h('div', { class: 'setting-text' }, h('h3', { text: 'Muted programs' }), h('p', {}, muted.length ? 'They never notify you. Their changes stay on the Scope page.' : 'None. Mute a noisy program from its group on the Scope page.')),
+      muted.length ? h('ul', { class: 'muted-list' }, muted) : null),
+  ];
+}
+
+// A group of settings, as the system draws one: a heading, a line on what it is for, a panel.
 function section(id, title, text, ...body) {
-  return h('section', { class: 'section', id },
-    h('div', { class: 'section-intro' }, h('h2', { text: title }), text ? h('p', { text }) : null),
-    h('div', { class: 'section-body' }, body));
+  return h('section', { class: 'group', id },
+    h('div', { class: 'group-head' }, h('h2', { text: title }), text ? h('p', { text }) : null),
+    body);
 }
 
 function setupSection() {
@@ -774,12 +1227,11 @@ function setupSection() {
   const installed = s.agentEnabled && ['connected', 'disconnected', 'connecting'].includes(c);
   const used = agent.lastClient;
   const step = (done, n, title, text, extra) => h('li', { class: 'step', dataset: { done: String(Boolean(done)) } },
-    h('span', { class: 'step-n', text: String(n).padStart(2, '0') }),
-    h('div', {}, h('h3', {}, title, done ? icon('check', { label: 'Done' }) : null), h('p', {}, text), extra));
+    h('span', { class: 'step-n', 'aria-label': done ? 'Done' : `Step ${n}` }, done ? icon('check', { size: 12 }) : String(n)),
+    h('div', { class: 'step-body' }, h('h3', { text: title }), h('p', {}, text), extra));
   const turnOn = s.agentEnabled ? null : button('Turn on agent access', () => enableAgents(true), { small: true });
-  if (turnOn) turnOn.classList.remove('action--block');
   return section('connect', 'Connect an agent', `Agents on this computer use this browser's ${ADAPTERS.map((a) => a.label).join(' and ')} sessions. Filing waits for you.`,
-    h('ol', { class: 'steps' },
+    h('ol', { class: 'panel list steps' },
       step(s.agentEnabled, 1, 'Turn on agent access', 'The browser asks for the permissions once.', turnOn),
       step(installed, 2, 'Install the bridge', installed ? 'Installed and connected to this browser.' : c === 'host_missing' ? 'Not found yet. Run this once, then come back.' : 'Run this once.', installed ? null : command('npx @principlebreach/scopedown-mcp install')),
       step(used, 3, 'Add ScopeDown to your harness', used ? `Last request from ${used.client} ${ago(used.at)}.` : 'Claude Code shown. Any MCP client can run the same server over stdio.', command('claude mcp add scopedown -- npx -y @principlebreach/scopedown-mcp'))));
@@ -811,11 +1263,11 @@ async function settingsView() {
     el.addEventListener('change', () => onChange(el.checked));
     return el;
   };
-  const setting = (title, text, control) => h('li', { class: 'setting' }, h('div', {}, h('h3', { text: title }), text ? h('p', {}, text) : null), control);
-  const [connText, connTone] = CONNECTION[s.agentEnabled ? c.state : 'off'] || [c.state, 'quiet'];
+  const setting = (title, text, control) => h('li', { class: 'setting' }, h('div', { class: 'setting-text' }, h('h3', { text: title }), text ? h('p', {}, text) : null), control);
+  const [connText, connTone] = CONNECTION[s.agentEnabled ? c.state : 'off'] || [c.state, ''];
 
   const access = section('access', 'Agent access', 'What agents may reach through this browser, signed in as you.',
-    h('ul', { class: 'rows settings-rows' },
+    h('ul', { class: 'panel list settings' },
       setting('Agent access', h('span', { class: 'status', dataset: { tone: connTone }, title: c.error || '', text: connText }), sw(s.agentEnabled, enableAgents, 'Agent access')),
       ADAPTERS.map((a) => setting(a.label, platformBlurb(a), sw(s.platforms[a.id] !== false, async (on) => {
         await call('agent:platform', { platform: a.id, enabled: on });
@@ -825,7 +1277,7 @@ async function settingsView() {
   const fileable = ADAPTERS.filter((a) => a.agent.file);
   const platformPick = h('select', { class: 'input', 'aria-label': 'Platform' }, fileable.map((a) => h('option', { value: a.id, text: a.label })));
   const handle = h('input', { class: 'input', placeholder: 'Program handle, e.g. my_sandbox', spellcheck: 'false', 'aria-label': 'Program handle' });
-  const addBtn = h('button', { class: 'action action--outline action--sm', type: 'submit' }, 'Add');
+  const addBtn = h('button', { class: 'btn', type: 'submit' }, 'Add');
   const autoForm = h('form', { class: 'inline-form' }, fileable.length > 1 ? platformPick : null, handle, addBtn);
   autoForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -840,60 +1292,177 @@ async function settingsView() {
   });
   const autoRows = s.autoSubmit.map((key) => {
     const [pid, ph] = key.split(':');
-    const rm = h('button', { class: 'link link--muted', type: 'button' }, h('span', { text: 'Remove' }));
+    const rm = h('button', { class: 'btn btn--plain btn--sm', type: 'button' }, 'Remove');
     rm.addEventListener('click', async () => { await call('agent:autosubmit', { key, enabled: false }); toast('Auto-submit removed.'); render(); });
     return setting(ph, label(pid), rm);
   });
   const auto = section('auto-submit', 'Auto-submit', `Drafts for these programs are filed without your review. Meant for your own sandbox programs. Only on ${fileable.map((a) => a.label).join(', ')}, for programs without custom report fields.`,
-    autoRows.length ? h('ul', { class: 'rows settings-rows' }, autoRows) : h('div', { class: 'region-empty', style: 'padding:16px 0' }, h('p', { style: 'margin:0', text: 'No programs. Every draft waits for you.' })),
-    autoForm);
+    h('div', { class: 'panel' },
+      autoRows.length ? h('ul', { class: 'list settings' }, autoRows) : h('p', { class: 'panel-note', text: 'No programs. Every draft waits for you.' }),
+      autoForm));
 
+  const every = limit(s, 'watchMinutes');
   const watchOn = sw(Boolean(s.scopeWatch), async (on) => {
     await call('scope:auto', { enabled: on });
-    toast(on ? 'Scope is checked every 30 minutes.' : 'Scope is checked only when you or an agent ask.');
-  }, 'Check scope every 30 minutes', !s.agentEnabled);
+    toast(on ? `Scope is checked ${everyText(every).toLowerCase()}.` : 'Scope is checked only when you or an agent ask.');
+  }, 'Check scope automatically', !s.agentEnabled);
   const scopeWatch = section('scope-watch', 'Scope watch', 'Finds new and changed scope on every program you can submit to.',
-    h('ul', { class: 'rows settings-rows' },
-      setting('Check every 30 minutes', 'In a background tab, with a notification when new in-scope assets or programs appear. Bugcrowd gets one request a second, and each public engagement is checked at most every 2 hours.', watchOn)));
+    h('ul', { class: 'panel list settings' },
+      setting('Check automatically', 'In a background tab. Bugcrowd gets one request a second, and each public engagement is checked at most every 2 hours.', watchOn),
+      setting('How often', 'Bugcrowd takes about 10 minutes for 300 engagements, so checks start at every half hour.',
+        limitMenu('watchMinutes', 'How often scope is checked', (v) => `Scope is checked ${everyText(v).toLowerCase()} while automatic checks are on.`)),
+      setting('Notify about new scope', 'A notification when a check finds new in-scope assets or programs.',
+        sw(s.notifyScope !== false, (on) => setPreference({ notifyScope: on }, on ? 'New scope notifies you.' : 'New scope stays on the Scope page.'), 'Notify about new scope')),
+      notifyFilters(s),
+      setting('Keep changes for', 'Older changes are dropped after each check, and never more than the newest 20,000.',
+        limitMenu('scopeKeepDays', 'How long scope changes are kept', (v) => `Scope changes are kept for ${CHOICE_TEXT.scopeKeepDays(v).toLowerCase()}.`))));
 
-  const clearLog = h('button', { class: 'action action--quiet action--sm', type: 'button', text: 'Clear' });
+  const reviewing = section('drafts-settings', 'Drafts', 'How drafts reach you, and how long finished ones stay.',
+    h('ul', { class: 'panel list settings' },
+      setting('Notify when a draft waits for you', 'A notification when an agent writes a draft. The toolbar icon shows the count either way.',
+        sw(s.notifyDrafts !== false, (on) => setPreference({ notifyDrafts: on }, on ? 'New drafts notify you.' : 'New drafts show only in the console and on the icon.'), 'Notify when a draft waits for you')),
+      setting('Delete finished drafts', 'Filed, rejected and handed-off drafts, with their files, once they have not changed for this long. Nothing on the platforms changes.',
+        limitMenu('draftsKeepDays', 'When finished drafts are deleted', (v) => (v ? `Finished drafts are deleted ${keepText(v).toLowerCase()}.` : 'Finished drafts stay until you delete them.'))),
+      setting('Drafts per page', 'Also the number of programs per page on Scope.',
+        limitMenu('pageSize', 'Drafts per page', (v) => `${v} per page.`))));
+
+  const clearLog = h('button', { class: 'btn btn--sm', type: 'button', text: 'Clear' });
   clearLog.addEventListener('click', async () => {
     const r = await dialog({ title: 'Clear the activity log?', confirm: 'Clear', tone: 'danger' });
     if (r.action === 'confirm') { await call('activity:clear'); toast('Activity cleared.'); }
   });
   const finished = drafts.filter((d) => ['submitted', 'rejected', 'handed_off'].includes(d.status)).length;
-  const clearDrafts = h('button', { class: 'action action--quiet action--sm', type: 'button', text: 'Delete finished', disabled: !finished });
+  const clearDrafts = h('button', { class: 'btn btn--sm', type: 'button', text: 'Delete finished', disabled: !finished });
   clearDrafts.addEventListener('click', async () => {
     const r = await dialog({ title: `Delete ${finished} finished draft${finished === 1 ? '' : 's'}?`, body: 'Filed, rejected and handed-off drafts are removed from ScopeDown with their files. Nothing on the platforms changes.', confirm: 'Delete', tone: 'danger' });
     if (r.action === 'confirm') { const n = await call('drafts:clear-finished'); toast(`Deleted ${n} drafts.`); render(); }
   });
-  const clearScope = h('button', { class: 'action action--quiet action--sm', type: 'button', text: 'Clear' });
+  const clearScope = h('button', { class: 'btn btn--sm', type: 'button', text: 'Clear' });
   clearScope.addEventListener('click', async () => {
     const r = await dialog({ title: 'Clear the scope history?', body: 'The changes found so far and the stored copy of each program\'s scope are removed. The next check starts a new baseline and lists what the platforms added in the last 30 days.', confirm: 'Clear scope history', tone: 'danger' });
     if (r.action === 'confirm') { await call('scope:reset'); toast('Scope history cleared.'); }
   });
+  const logSize = limit(s, 'activityLimit');
   const data = section('data', 'Data', 'Kept in this browser profile.',
-    h('ul', { class: 'rows settings-rows' },
-      setting('Activity log', 'The last 300 operations agents ran.', clearLog),
+    h('ul', { class: 'panel list settings' },
+      setting('Activity log', `The operations agents ran, newest first. It keeps the last ${logSize.toLocaleString('en-US')}.`,
+        h('span', { class: 'setting-controls' }, limitMenu('activityLimit', 'Operations kept in the activity log', (v) => `The activity log keeps the last ${v.toLocaleString('en-US')} operations.`), clearLog)),
       setting('Drafts', `${drafts.length} draft${drafts.length === 1 ? '' : 's'}, ${finished} finished.`, clearDrafts),
       setting('Scope history', 'What the scope watch found, and its copy of each program\'s scope. Clearing starts a new baseline.', clearScope)));
 
-  return h('div', {},
-    pageHead({ eyebrow: 'Agent console', title: 'Settings', lede: "What agents may do with this browser's access." }),
-    h('div', { class: 'arrive' }, access, setupSection(), scopeWatch, auto, data));
+  return h('div', { class: 'page' },
+    pageHead({ title: 'Settings', lede: "What agents may do with this browser's access." }),
+    access, setupSection(), reviewing, scopeWatch, auto, data);
 }
 
 // ---------------------------------------------------------------- live updates
 
-$('#version').textContent = `ScopeDown ${ext.runtime.getManifest().version}`;
+$('#version').textContent = `Version ${ext.runtime.getManifest().version}`;
 let pending = null;
 ext.storage.onChanged.addListener((changes) => {
-  if (!changes.drafts_changed && !changes.settings && !changes.connection && !changes.activity) return;
+  if (changes.whatsNew) news = changes.whatsNew.newValue || null;
+  if (!changes.drafts_changed && !changes.settings && !changes.connection && !changes.activity && !changes.whatsNew) return;
   if (editing) return;
   clearTimeout(pending);
   pending = setTimeout(render, 120);
 });
-window.addEventListener('hashchange', () => { editing = null; render(); });
+
+// Leaving a page with unsaved edits asks first; saying no puts the address back.
+let currentHash = location.hash;
+window.addEventListener('hashchange', async () => {
+  if (location.hash === currentHash) return;
+  if (dirty && !(await leaveEdit())) {
+    history.replaceState(null, '', currentHash);
+    return;
+  }
+  currentHash = location.hash;
+  editing = null;
+  dirty = false;
+  render({ navigated: true });
+});
+window.addEventListener('beforeunload', (e) => {
+  if (!dirty) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+// ---------------------------------------------------------------- keys
+
+const KEYS = [
+  ['Anywhere', [['?', 'This list'], ['g d', 'Drafts'], ['g s', 'Scope'], ['g a', 'Activity'], ['g ,', 'Settings']]],
+  ['Drafts', [['j / k', 'Next or previous draft'], ['x', 'Select the draft'], ['Enter', 'Open it'], ['/', 'Search']]],
+  ['A draft', [['j / k', 'Next or previous draft'], ['e', 'Edit'], ['s', 'Submit'], ['r', 'Reject'], ['Esc', 'Back to the list'], ['\u2318 \u21b5', 'Save an edit']]],
+  ['Scope', [['/', 'Search']]],
+];
+
+function showKeys() {
+  if (document.querySelector('dialog[open]')) return;
+  dialog({
+    title: 'Keyboard shortcuts',
+    body: h('div', { class: 'keys' }, KEYS.map(([where, list]) => h('section', {}, h('h3', { class: 'label', text: where }),
+      h('dl', {}, list.map(([k, t]) => [h('dt', {}, k.split(' ').map((c) => (c === '/' && k.length > 1 ? ' or ' : h('kbd', { text: c })))), h('dd', { text: t })]))))),
+    confirm: 'Done',
+    cancel: null,
+  });
+}
+$('#shortcuts').addEventListener('click', showKeys);
+
+// Moves focus along the draft rows, or to the next draft when one is open.
+function stepDraft(dir) {
+  const { parts } = route();
+  if (parts[0] !== 'drafts') return;
+  if (parts[1]) {
+    const at = lastList.indexOf(parts[1]);
+    const to = lastList[at + dir];
+    if (at >= 0 && to) location.hash = `#/drafts/${to}`;
+    return;
+  }
+  const rows = [...document.querySelectorAll('.item.draft')];
+  if (!rows.length) return;
+  const at = rows.indexOf(document.activeElement);
+  rows[Math.min(rows.length - 1, Math.max(0, at < 0 ? 0 : at + dir))].focus();
+}
+
+let pendingG = 0;
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+  if (document.querySelector('dialog[open]') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const { parts } = route();
+  const key = e.key;
+  // "g" then a letter jumps to a section.
+  if (Date.now() - pendingG < 1200) {
+    pendingG = 0;
+    const to = { d: 'drafts', s: 'scope', a: 'activity', ',': 'settings' }[key];
+    if (to) { e.preventDefault(); location.hash = `#/${to}`; }
+    return;
+  }
+  if (key === 'g') { pendingG = Date.now(); return; }
+  if (key === '?') { e.preventDefault(); showKeys(); return; }
+  if (key === '/') {
+    const search = document.querySelector('.scope-search input, .toolbar-end .search input');
+    if (search) { e.preventDefault(); search.focus(); search.select(); }
+    return;
+  }
+  if (key === 'j' || key === 'k') { e.preventDefault(); stepDraft(key === 'j' ? 1 : -1); return; }
+  if (parts[0] === 'drafts' && !parts[1] && key === 'x') {
+    const row = document.activeElement?.closest?.('.draft-li');
+    row?.querySelector('.check')?.click();
+    return;
+  }
+  if (parts[0] === 'drafts' && parts[1] && !editing) {
+    const byText = (t) => [...document.querySelectorAll('.inspector button')].find((b) => b.textContent.trim() === t && !b.disabled);
+    if (key === 'Escape') { location.hash = '#/drafts'; return; }
+    if (key === 'e') byText('Edit')?.click();
+    if (key === 'r') byText('Reject')?.click();
+    if (key === 's') (byText('Submit report') || byText('Retry submit'))?.click();
+  }
+});
+
+ext.storage.local.get('whatsNew').then(({ whatsNew }) => {
+  if (!whatsNew) return;
+  news = whatsNew;
+  if (WHATS_NEW.length) render();
+}).catch(() => {});
 // Any action that fails without its own handling still tells the user.
 window.addEventListener('unhandledrejection', (e) => toast(e.reason?.message || String(e.reason), { tone: 'error' }));
 render();

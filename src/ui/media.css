@@ -1,0 +1,29 @@
+/* Images: the lightbox and the redactor. Tokens only; base.css names every color. */
+
+/* ---------------------------------------------------------------- lightbox */
+
+/* The dialog fills the viewport and is transparent; the backdrop is the dark scrim. */
+.lightbox { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; color: var(--night-text); overflow: hidden; }
+.lightbox[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); animation: lightbox-in var(--t-move) var(--ease); }
+.lightbox::backdrop { background: linear-gradient(var(--scrim), var(--scrim)), color-mix(in srgb, var(--night) 92%, transparent); }
+.lightbox-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; }
+.lightbox-name { min-width: 0; overflow: hidden; color: var(--night-text); font-size: 13px; line-height: 18px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.lightbox-stage { display: grid; place-items: center; min-height: 0; padding: 0 4vw 4vh; }
+.lightbox-img { display: block; max-width: 92vw; max-height: 86vh; width: auto; height: auto; object-fit: contain; border-radius: var(--r-m); box-shadow: var(--shadow-l); user-select: none; }
+@keyframes lightbox-in { from { opacity: 0; } }
+
+/* ---------------------------------------------------------------- redactor */
+
+.redactor { width: min(960px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.redactor[open] { display: flex; flex-direction: column; }
+.redactor > .dialog-body { min-height: 0; overflow: auto; }
+.redactor-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.redactor-name { min-width: 0; overflow: hidden; font-size: 13px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.redactor-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.redactor-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; border-radius: var(--r-m); background: var(--tint); overflow: hidden; }
+.redactor-canvas { display: block; max-width: 100%; max-height: min(62dvh, 720px); width: auto; height: auto; border-radius: var(--r-s); cursor: crosshair; touch-action: none; user-select: none; }
+/* The live outline: a light and a dark ring, so it shows on any picture. */
+.redactor-marquee { position: absolute; pointer-events: none; outline: 1px solid var(--panel); box-shadow: 0 0 0 2px var(--text), inset 0 0 0 1px var(--text); }
+.redactor-marquee[data-tool="box"] { background: color-mix(in srgb, var(--night) 45%, transparent); }
+.redactor-note { font-size: 12px; line-height: 16px; }
+.redactor-error { color: var(--red-text); font-size: 13px; line-height: 18px; }

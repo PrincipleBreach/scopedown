@@ -5,6 +5,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 
 // Resolves to the value of the pressed button ('confirm' or 'cancel'), plus any fields.
+// cancel: null leaves one button, for a dialog that only informs.
 export function dialog({ title, body, confirm = 'Confirm', cancel = 'Cancel', tone = 'default', fields = [] }) {
   return new Promise((resolve) => {
     const inputs = fields.map((f) => (f.multiline
@@ -15,11 +16,11 @@ export function dialog({ title, body, confirm = 'Confirm', cancel = 'Cancel', to
         h('div', { class: 'dialog-body' },
           h('h2', { id: 'dialog-title', text: title }),
           body ? h('div', { class: 'dialog-text' }, body) : null,
-          fields.map((f, i) => h('label', { class: 'field' }, h('span', { class: 'field-label', text: f.label }), inputs[i])),
+          fields.map((f, i) => h('label', { class: 'field' }, h('span', { class: 'label', text: f.label }), inputs[i])),
         ),
         h('footer', { class: 'dialog-footer' },
-          h('button', { class: 'action action--quiet', value: 'cancel', text: cancel }),
-          h('button', { class: 'action', value: 'confirm', text: confirm, autofocus: !fields.length && tone !== 'danger' }),
+          cancel == null ? null : h('button', { class: 'btn', value: 'cancel', text: cancel }),
+          h('button', { class: tone === 'danger' ? 'btn btn--danger' : 'btn btn--primary', value: 'confirm', text: confirm, autofocus: !fields.length && tone !== 'danger' }),
         ),
       ),
     );

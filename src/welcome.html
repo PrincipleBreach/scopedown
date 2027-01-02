@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome · ScopeDown</title>
+  <link rel="icon" href="../icons/scopedown-32.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <main class="welcome">
+    <header class="hero">
+      <img class="app-icon" src="../icons/icon-128.png" alt="" width="72" height="72">
+      <h1>ScopeDown is ready</h1>
+      <p class="lede">A bug bounty program's scope and rules, in one Markdown file for your agent. And, if you want, your agents working through this browser, with you deciding what gets filed.</p>
+    </header>
+
+    <ol class="panel list steps">
+      <li class="step">
+        <span class="step-n" aria-hidden="true">1</span>
+        <div class="step-body">
+          <h2>Pin ScopeDown</h2>
+          <p>Click the puzzle piece in the toolbar, then the pin beside ScopeDown, so it is one click away.</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-n" aria-hidden="true">2</span>
+        <div class="step-body">
+          <h2>Copy a program</h2>
+          <p id="copy-how">Open a program page and click ScopeDown, then press <kbd>↵</kbd> to copy it as Markdown.</p>
+          <p class="platforms" id="platforms"></p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="step-n" aria-hidden="true">3</span>
+        <div class="step-body">
+          <h2>Connect your agents <span class="muted">(optional)</span></h2>
+          <p>Claude Code or any MCP client can read scope, check targets and draft reports through this browser. Nothing is filed without you.</p>
+          <a class="btn btn--primary" href="console.html#/settings?focus=connect">Set up agents</a>
+        </div>
+      </li>
+    </ol>
+
+    <footer class="foot">
+      <p>No analytics and no remote code. Requests go from this browser to the platform, with your own session.</p>
+      <a class="maker" href="https://principlebreach.com/?utm_source=scopedown&amp;utm_medium=referral&amp;utm_campaign=welcome" target="_blank" rel="noopener" title="Made by Principle Breach">
+        <picture>
+          <source srcset="../icons/brand/lockup-small-white.svg" media="(prefers-color-scheme: dark)">
+          <img src="../icons/brand/lockup-small-ink.svg" alt="Principle Breach" width="95" height="16">
+        </picture>
+      </a>
+    </footer>
+  </main>
+  <script type="module" src="welcome.js"></script>
+</body>
+</html>

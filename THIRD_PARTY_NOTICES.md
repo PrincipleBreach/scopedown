@@ -2,15 +2,6 @@
 
 ScopeDown's own code is MIT licensed (see [LICENSE](LICENSE)). It includes or uses the following.
 
-## Fonts
-
-| Font | License | In this repository |
-| --- | --- | --- |
-| JetBrains Mono (latin subset, as served by Google Fonts) | SIL Open Font License 1.1, see [fonts/LICENSE-JetBrainsMono.txt](fonts/LICENSE-JetBrainsMono.txt) | Yes |
-| Switzer 400 and 500, by Indian Type Foundry | ITF Free Font License 2.0, <https://www.fontshare.com/licenses/itf-ffl> | No |
-
-Switzer is the Principle Breach brand typeface. Its license allows embedding in the licensee's own applications but not redistributing the font files, so they are not in this repository. `npm run fonts` downloads the official files from Fontshare and checks them against pinned SHA-256 hashes; Principle Breach's release builds embed them. If you build ScopeDown yourself, you obtain your own copy from Fontshare under its license, or leave it out: the interface falls back to the system font.
-
 ## MCP server runtime dependencies
 
 Installed with `@principlebreach/scopedown-mcp` from npm. Each is used under its own license.

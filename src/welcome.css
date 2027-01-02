@@ -1,0 +1,24 @@
+/* The welcome page a first install opens. Tokens and shared parts come from base.css. */
+
+@import url("base.css");
+
+body { min-height: 100vh; }
+.welcome { display: grid; gap: 28px; max-width: 620px; margin: 0 auto; padding: 72px 24px 56px; }
+.hero { display: grid; justify-items: center; gap: 10px; text-align: center; }
+.hero .app-icon { margin-bottom: 8px; border-radius: 0; box-shadow: none; }
+.hero h1 { font-size: 32px; line-height: 38px; font-weight: 700; letter-spacing: -0.026em; }
+.hero .lede { max-width: 32em; color: var(--muted); font-size: 15px; line-height: 22px; }
+
+.step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 14px; padding: 18px 20px; }
+.step-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--tint); color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.step-body { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.step h2 { font-size: 15px; line-height: 20px; font-weight: 600; }
+.step p { color: var(--muted); font-size: 13px; line-height: 19px; }
+.step .btn { margin-top: 10px; }
+.step kbd { vertical-align: 1px; }
+
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--muted); font-size: 12px; line-height: 17px; }
+.maker { flex: none; opacity: 0.55; transition: opacity var(--t-tone) var(--ease); }
+.maker img { display: block; }
+@media (hover: hover) { .maker:hover { opacity: 1; } }
+@media (max-width: 520px) { .foot { flex-direction: column; align-items: flex-start; } }

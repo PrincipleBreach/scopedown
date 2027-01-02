@@ -226,7 +226,14 @@ ext.permissions.onAdded.addListener(() => {
   connectBridge();
 });
 ext.runtime.onStartup.addListener(() => connectBridge());
-ext.runtime.onInstalled.addListener(() => connectBridge());
+ext.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  connectBridge();
+  // A first install opens the welcome page; an update leaves a note the console shows once.
+  if (reason === 'install') ext.tabs.create({ url: ext.runtime.getURL('src/welcome.html') });
+  if (reason === 'update' && previousVersion !== ext.runtime.getManifest().version) {
+    ext.storage.local.set({ whatsNew: { from: previousVersion, to: ext.runtime.getManifest().version } });
+  }
+});
 connectBridge();
 scheduleWatch();
 scheduleTidy();

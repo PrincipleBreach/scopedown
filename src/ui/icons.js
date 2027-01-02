@@ -1,4 +1,4 @@
-// 16px line icons, 1.5 stroke, square caps: drawn to sit with Switzer at 13 to 14px.
+// 16px line icons, 1.5 stroke, round caps: drawn to sit with the system font at 13 to 14px.
 
 const PATHS = {
   check: 'M3.5 8.5l3 3 6-7',
@@ -26,9 +26,10 @@ const PATHS = {
   activity: 'M1.5 8h3l2-5 3 10 2-5h3',
   gear: 'M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4',
   inbox: 'M1.5 9.5l2-6h9l2 6v4h-13zM1.5 9.5h4l1 1.5h3l1-1.5h4',
-  out: 'M4.5 11.5l7-7M6 4.5h5.5V10',
-  next: 'M2.5 8h10.5M9 4l4 4-4 4',
-  prev: 'M13.5 8H3M7 4L3 8l4 4',
+  search: 'M7 12.25a5.25 5.25 0 1 0 0-10.5 5.25 5.25 0 0 0 0 10.5zM14.25 14.25 10.75 10.75',
+  out: 'M5 11 11 5M6 5h5v5',
+  next: 'M3.5 8h9M9 4.5 12.5 8 9 11.5',
+  prev: 'M12.5 8h-9M7 4.5 3.5 8 7 11.5',
 };
 
 export function icon(name, { size = 16, label } = {}) {
@@ -54,12 +55,9 @@ export function icon(name, { size = 16, label } = {}) {
   return svg;
 }
 
-// The site's travelling arrow: the icon twice, one leaves as the other enters on hover.
+// An arrow that leans the way it points when its link or button is under the pointer.
 export function arrow(kind = 'next') {
-  const name = { out: 'out', next: 'next', back: 'prev' }[kind];
-  const span = document.createElement('span');
-  span.className = `arrow arrow--${kind}`;
-  span.setAttribute('aria-hidden', 'true');
-  span.append(icon(name), icon(name));
-  return span;
+  const svg = icon({ out: 'out', next: 'next', back: 'prev' }[kind], { size: 14 });
+  svg.classList.add('arrow', `arrow--${kind}`);
+  return svg;
 }

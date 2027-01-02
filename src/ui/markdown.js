@@ -32,7 +32,7 @@ export function renderMarkdown(text, { attachment } = {}) {
     if (/^\s{0,3}>/.test(line)) {
       const body = [];
       while (i < lines.length && /^\s{0,3}>/.test(lines[i])) body.push(lines[i++].replace(/^\s{0,3}>\s?/, ''));
-      root.append(h('blockquote', {}, renderMarkdown(body.join('\n'), { attachment }).childNodes));
+      root.append(h('blockquote', {}, [...renderMarkdown(body.join('\n'), { attachment }).childNodes]));
       continue;
     }
     if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {

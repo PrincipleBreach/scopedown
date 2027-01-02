@@ -1,9 +1,9 @@
 // Builds store-ready zips: dist/scopedown-<version>-chrome.zip and -firefox.zip.
 // The repository manifest is the Chromium development one (it has a "key" for a stable unpacked
 // ID). Each store gets only what it supports, so neither warns: Firefox gets an event page.
-// Usage: node scripts/build.mjs [--check]   (--check validates the release manifests without fonts or zips)
+// Usage: node scripts/build.mjs [--check]   (--check validates the release manifests without zips)
 
-import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -19,7 +19,6 @@ for (const [field, max] of Object.entries({ name: 75, description: 132 })) {
 }
 
 const check = process.argv.includes('--check');
-if (!check) execFileSync(process.execPath, [join(root, 'scripts/fonts.mjs')], { stdio: 'inherit' });
 
 const targets = {
   chrome(m) {
@@ -39,22 +38,14 @@ for (const [name, transform] of Object.entries(targets)) {
   const stage = join(dist, name);
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(join(stage, 'icons'), { recursive: true });
-  mkdirSync(join(stage, 'fonts'), { recursive: true });
   cpSync(join(root, 'src'), join(stage, 'src'), { recursive: true });
   if (name === 'firefox') {
     // Firefox's background page has a DOM, so the offscreen document is Chrome-only.
     rmSync(join(stage, 'src/offscreen.html'));
     rmSync(join(stage, 'src/offscreen.js'));
   }
-  for (const f of ['icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png', 'pb-mark.png', 'pb-mark-light.png']) {
-    cpSync(join(root, 'icons', f), join(stage, 'icons', f));
-  }
-  for (const f of ['switzer-400-normal.woff2', 'switzer-500-normal.woff2', 'jetbrains-mono-latin.woff2', 'LICENSE-JetBrainsMono.txt']) {
-    if (!existsSync(join(root, 'fonts', f))) {
-      if (check) continue;
-      throw new Error(`fonts/${f} is missing. Run npm run fonts.`);
-    }
-    cpSync(join(root, 'fonts', f), join(stage, 'fonts', f));
+  for (const f of ['icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png', 'scopedown-32.svg', 'brand']) {
+    cpSync(join(root, 'icons', f), join(stage, 'icons', f), { recursive: true });
   }
   writeFileSync(join(stage, 'manifest.json'), `${JSON.stringify(transform(structuredClone(manifest)), null, 2)}\n`);
   if (check) continue;

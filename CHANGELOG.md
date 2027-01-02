@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.6.0
+
+- A new look. ScopeDown now uses your system's own typeface and follows its light or dark setting, with nothing to download. The icon is the same, redrawn for each size so the frame stays sharp in the toolbar.
+- The agent console has a sidebar for Drafts, Scope, Activity and Settings. Drafts, scope changes and settings sit in grouped panels, and filters are segmented controls.
+- A draft opens as the report it will be, with an inspector beside it for what happens next, the platform's form fields, evidence and history. An asset or weakness the program requires and the draft lacks shows in red; one it may leave out reads "Not set".
+- The popup puts the program's counts in tiles, Copy Markdown first, and Targets, Save and Preview as buttons with their keys. It shows the keys that open it, as set in the browser.
+- Severity is a swatch with its word: solid red for Critical, solid for High, heavy lines for Medium, light lines for Low, an outline for none.
+- Red means one thing: something failed, a Critical finding, or a field a draft is missing.
+- Settings has limits you choose: how many operations the activity log keeps (100 to 5,000), how often scope is checked (every 30 minutes to once a day), how long scope changes are kept (30 days to a year), whether finished drafts are deleted after 30 days, 90 days or a year, and how many drafts show per page.
+- You can turn off notifications for new drafts and for new scope separately.
+- The popup keeps the preview open for the next program if you left it open. On the Scope page, `/` jumps to the search.
+
+Popup
+- Check a URL, host or IP against the program's scope: in scope, out of scope or not listed, with the asset that decides it, its max severity and bounty eligibility. `/` jumps to it.
+- Copy options leave out the out-of-scope assets or the policy text, or copy the front matter only.
+- A program you copied before says which in-scope assets were added or removed since.
+- When the platform says you are signed out, a button opens its sign-in page.
+- When a program asks for your platform email alias, the popup shows your own (`you@wearehackerone.com` becomes `username@wearehackerone.com`), ready to copy. The copied Markdown keeps the program's own wording.
+- After ten copies, in Chromium browsers, the popup asks once for a store rating. Dismiss it and it stays gone.
+
+Drafts
+- Before you file, a draft lists what it has and lacks: asset, weakness, a URL outside the scope, evidence, custom fields. Submit waits until the fields the program requires are there.
+- Drafts for the same program that may report the same bug show beside the draft, with the same rule agents get from `draft_report`.
+- Show the description and impact as the platform renders them, or as the exact Markdown that is sent.
+- Edits are kept in the browser as you type. Leaving with unsaved edits asks first, and a draft you left offers to resume them. `Cmd`/`Ctrl`+`Enter` saves, `Esc` cancels.
+- Drop files anywhere on a draft to attach them. Screenshots open in a tool to box or pixelate secrets first, or attach the original. Click a thumbnail to see the image full size.
+- The list takes search, sort (recent, oldest, severity, program), and reject or delete for several drafts at once.
+- Keyboard review: `j`/`k` move between drafts, `x` selects, `e` edits, `s` submits, `r` rejects, `Esc` goes back, `?` lists every key, `g` then a letter jumps to a section.
+- The sidebar counts drafts that failed to file, in red, beside the ones waiting. The toolbar badge is red with white text, readable on light and dark toolbars.
+
+Scope
+- Mute a program: its changes stay listed, last, but never notify you. Settings can also limit notifications to bounty-eligible scope and to the asset types you test.
+- Copy every new in-scope target in the list at once, and export the list as CSV or Markdown.
+- "Show all changes" opens inline instead of leaving the page, and long pages draw faster.
+
+Everywhere
+- A welcome page after install shows how to pin ScopeDown, copy a program with your shortcut, and connect agents. After an update, the console notes what is new once.
+- Moving between pages moves focus to the page title and announces it to screen readers. Windows high-contrast mode keeps every control and state visible.
+- Destructive confirmations (delete, remove, clear) use a red action instead of the primary one.
+
 ## 1.5.1
 
 - Drafts, evidence and the scope watch keep working after the browser closes their database, for example when it clears the extension's storage. Before, every call failed with "The database connection is closing" until the extension was reloaded.
